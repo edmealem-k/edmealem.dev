@@ -205,7 +205,7 @@ export function renderCoverHtml(config: CoverConfig): string {
     /* Visual 3D Stack / Illustration Card */
     .visual-card {
       width: 380px;
-      height: 320px;
+      height: ${config.techIcons.length > 4 ? 360 : 320}px;
       background: linear-gradient(135deg, rgba(30, 41, 59, 0.5) 0%, rgba(15, 23, 42, 0.7) 100%);
       border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 20px;
@@ -217,7 +217,7 @@ export function renderCoverHtml(config: CoverConfig): string {
       flex-direction: column;
       justify-content: center;
       align-items: center;
-      padding: 28px;
+      padding: ${config.techIcons.length > 4 ? 22 : 28}px;
     }
 
     .isometric-container {
@@ -228,12 +228,12 @@ export function renderCoverHtml(config: CoverConfig): string {
       flex-direction: column;
       justify-content: center;
       align-items: center;
-      gap: 16px;
+      gap: ${config.techIcons.length > 4 ? 12 : 16}px;
     }
 
     .layer-card {
       width: 85%;
-      height: 58px;
+      height: ${config.techIcons.length > 4 ? 50 : 58}px;
       border-radius: 12px;
       display: flex;
       align-items: center;
