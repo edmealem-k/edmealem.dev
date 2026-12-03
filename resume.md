@@ -8,7 +8,7 @@ Bahir Dar, Ethiopia | +251 908 005 801 | [edmealemkassahun@gmail.com](mailto:edm
 
 ## PROFESSIONAL SUMMARY
 
-Backend-focused software engineer and full-stack developer with 3+ years of experience designing and scaling web applications, backend microservices, REST APIs, and real-time systems. Strong expertise in TypeScript and Go (Golang), with production experience across Node.js, Hono, Nest.js, Express.js, Next.js, and Gin. Proficient in database architecture and schema modeling with PostgreSQL, MySQL, Drizzle ORM, GORM, and Prisma, alongside event-driven pipelines utilizing Redis and BullMQ. Proven track record taking features from architectural requirements through deployment, testing, and production support across SaaS, edtech, multi-tenant e-commerce, and execution-governance platforms.
+Backend-focused software engineer and full-stack developer with 3+ years of experience designing and scaling web applications, backend microservices, REST APIs, and real-time systems. Strong expertise in TypeScript and Go (Golang), with production experience across Node.js, NestJS, Hono, Express.js, Next.js, and Gin. Proficient in database architecture and schema modeling with PostgreSQL (including Row-Level Security), MySQL, Drizzle ORM, GORM, and Prisma, alongside event-driven pipelines utilizing Apache Kafka, Redis, and BullMQ. Proven track record taking features from architectural requirements through OpenTelemetry observability, automated testing, and deployment across multi-tenant SaaS, edtech, e-commerce, and execution-governance platforms.
 
 ---
 
@@ -44,6 +44,13 @@ Backend-focused software engineer and full-stack developer with 3+ years of expe
 
 ## SELECTED PROJECTS
 
+**nest-saas-platform — Multi-Tenant Enterprise SaaS Monorepo**  
+*Stack: NestJS 12, Next.js 16, TypeScript, PostgreSQL 16 (RLS), Drizzle ORM, Apache Kafka (KRaft), Redis 7, Stripe, OpenTelemetry, Fumadocs*
+- Architected a spec-driven, multi-tenant SaaS monorepo (20 specs, 22 guides) combining a NestJS 12 ESM HTTP API, an async Kafka worker, a Next.js 16 + `shadcn/ui` console, a Fumadocs OpenAPI portal, and an auto-generated `@nest-saas/sdk`.
+- Enforced database-level tenant isolation via PostgreSQL 16 Row-Level Security (`SET LOCAL app.current_tenant_id`) across a 17-table Drizzle schema, alongside dual JWT refresh rotation, `nsa_live_*` PBAC API keys, `Idempotency-Key` deduplication, and `ETag`/`If-Match` optimistic locking.
+- Built a Transactional Outbox + Apache Kafka (KRaft) event pipeline with DLQ replay, Stripe billing with Redis Lua/sliding-window quotas, SSRF-safe HMAC-SHA256 outbound webhooks with circuit breakers, and SHA-256 hash-chained audit logs streamed via live Redis Pub/Sub SSE.
+- Instrumented full-stack observability using OpenTelemetry OTLP traces, Prometheus `/metrics`, Grafana Tempo, and provisioned dashboards, backed by 64 API Vitest/Supertest specs and Playwright live E2E suites.
+
 **hono-commerce — Multi-Tenant E-Commerce SaaS Platform**  
 *Stack: Next.js, React.js, Hono, Bun, TypeScript, Drizzle ORM, PostgreSQL, Redis, BullMQ, Socket.io, AWS S3*
 - Architected an enterprise-grade multi-tenant e-commerce platform using Turborepo, Bun, Next.js (App Router), React.js, and Hono.
@@ -63,17 +70,13 @@ Backend-focused software engineer and full-stack developer with 3+ years of expe
 - Implemented modular service layers with Gin and GORM over PostgreSQL, utilizing native UUID primary keys, connection pooling, and Docker Compose orchestration.
 - Structured decoupled messaging patterns and explored publish-subscribe workflows with NATS and Go concurrency primitives (goroutines, channels, sync).
 
-**Execution Governance Platform — Nexudy**  
-*Stack: Next.js, React.js, TypeScript, Node.js, Nest.js, PostgreSQL*
-- Developed full-stack workflows for an execution-governance platform helping institutions verify operational progress with evidence, detect risk early, and maintain a single source of truth.
-
 ---
 
 ## TECHNICAL SKILLS
 
 - **Languages:** TypeScript, JavaScript, Go (Golang), SQL, HTML5, CSS3
-- **Backend & APIs:** Node.js, Hono, Nest.js, Express.js, Bun, Next.js API Routes, Gin (Go), REST APIs, Hono RPC, WebSockets, Socket.io, RBAC, Authentication & Authorization (RS256 JWT, OAuth2)
-- **Databases & Caching:** PostgreSQL, MySQL, MongoDB, Drizzle ORM, GORM, Prisma, TypeORM, Sequelize, Redis, Schema Design, Relational Data Modeling
-- **Architecture & Queues:** BullMQ, NATS, Redis Pub/Sub, Event-Driven Architecture, Background Workers, Message Queues, Monorepos (Turborepo), Microservices
-- **Frontend:** React.js, Next.js (App Router), Tailwind CSS, TanStack Query, Redux Toolkit, React Hook Form, Responsive Web Design
-- **Cloud, DevOps & Tooling:** AWS (EC2, S3 Presigned URLs, RDS, SES, Route 53), Docker, Docker Compose, Linux, Git, GitHub Actions, CI/CD, Postman, Swagger/OpenAPI, Vercel, Render
+- **Backend & APIs:** Node.js, NestJS, Hono, Express.js, Bun, Next.js API Routes, Gin (Go), REST APIs, Hono RPC, WebSockets, Socket.io, SSE, RBAC/PBAC, RS256 JWT, Stripe Webhooks, Idempotency & ETag Locking
+- **Databases & Caching:** PostgreSQL (Row-Level Security), MySQL, MongoDB, Drizzle ORM, GORM, Prisma, TypeORM, Sequelize, Redis (Lua Scripts & Pub/Sub), Schema Design, Relational Data Modeling
+- **Architecture & Queues:** Apache Kafka (KRaft), Transactional Outbox, BullMQ, NATS, Event-Driven Architecture, Background Workers, HMAC Webhooks & Circuit Breakers, Monorepos (Turborepo/Bun), Microservices
+- **Frontend & Docs:** React.js, Next.js (App Router), Tailwind CSS, shadcn/ui, TanStack Query, Redux Toolkit, React Hook Form, Fumadocs (OpenAPI v3)
+- **Cloud, Observability & Testing:** AWS (EC2, S3 Presigned URLs, RDS, SES, Route 53), Docker, Docker Compose, OpenTelemetry, Prometheus, Grafana & Tempo, Vitest, Playwright, GitHub Actions, CI/CD, Linux, Swagger/OpenAPI
