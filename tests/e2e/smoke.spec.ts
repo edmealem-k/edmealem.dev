@@ -57,6 +57,7 @@ test.describe("Site Smoke & Route Tests", () => {
   test("projects listing displays published projects", async ({ page }) => {
     await page.goto("/projects");
     await expect(page).toHaveTitle(/Projects | Edmealem Kassahun/);
+    await expect(page.locator("body")).toContainText("nest-saas-platform");
     await expect(page.locator("body")).toContainText("hono-commerce");
     await expect(page.locator("body")).toContainText("DevVault");
   });

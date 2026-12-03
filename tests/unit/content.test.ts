@@ -26,18 +26,20 @@ describe("Site Configuration", () => {
 describe("Projects Content System", () => {
   it("loads all published projects", () => {
     const projects = getAllProjects();
-    expect(projects.length).toBeGreaterThanOrEqual(2);
+    expect(projects.length).toBeGreaterThanOrEqual(5);
 
     const slugs = projects.map((p) => p.slug);
     expect(new Set(slugs).size).toBe(slugs.length); // Slug uniqueness
+    expect(slugs).toContain("nest-saas-platform");
     expect(slugs).toContain("hono-commerce");
     expect(slugs).toContain("devvault");
   });
 
   it("sorts projects by order", () => {
     const projects = getAllProjects();
-    expect(projects[0].slug).toBe("hono-commerce");
-    expect(projects[1].slug).toBe("devvault");
+    expect(projects[0].slug).toBe("nest-saas-platform");
+    expect(projects[1].slug).toBe("hono-commerce");
+    expect(projects[2].slug).toBe("devvault");
   });
 
   it("retrieves project by slug", () => {
