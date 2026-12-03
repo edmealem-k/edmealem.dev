@@ -100,6 +100,15 @@ const components = {
     );
   },
   pre: CodeBlockWrapper,
+  img: ({ src, alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) => (
+    <img
+      src={src}
+      alt={alt || ""}
+      loading="lazy"
+      className="rounded-xl border dark:border-zinc-800 border-zinc-200 shadow-sm my-4 w-full h-auto"
+      {...props}
+    />
+  ),
   ul: ({ children, ...props }: React.HTMLAttributes<HTMLUListElement>) => (
     <ul className="max-w-[72ch] list-[square] mt-5 ml-5 space-y-2" {...props}>
       {children}

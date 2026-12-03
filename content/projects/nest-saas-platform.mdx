@@ -1,0 +1,109 @@
+---
+title: "nest-saas-platform"
+slug: "nest-saas-platform"
+tagline: "Production-grade, spec-driven multi-tenant SaaS monorepo with NestJS 12, PostgreSQL RLS, Kafka & Next.js 16"
+summary: "Production-grade multi-tenant SaaS monorepo powered by NestJS 12, Next.js 16, PostgreSQL 16 (RLS), Drizzle ORM, Redis 7, Apache Kafka (KRaft), Stripe, and OpenTelemetry. Features cryptographic audit logs over live SSE, HMAC outbound webhooks with circuit breakers, an auto-generated @nest-saas/sdk, and a Fumadocs OpenAPI portal."
+category: "Full-Stack / Multi-Tenant SaaS"
+status: "Production-Ready Reference"
+featured: true
+order: 1
+tags: ["NestJS 12", "Next.js 16", "TypeScript", "PostgreSQL RLS", "Drizzle ORM", "Kafka", "Redis", "Stripe", "OpenTelemetry", "Fumadocs"]
+coverImage: "/images/projects/nest-saas-platform/00-landing-page-hero.jpg"
+repositoryUrl: "https://github.com/edmealem-k/nest-saas-platform"
+liveUrl: null
+published: true
+---
+
+*A spec-driven, full-stack multi-tenant SaaS monorepo engineered with NestJS 12, Next.js 16, PostgreSQL 16 Row-Level Security, Apache Kafka, Redis 7, Stripe, and full-stack OpenTelemetry observability.*
+
+## Overview
+
+`nest-saas-platform` is a flagship multi-tenant SaaS monorepo built to demonstrate production backend and full-stack engineering patterns end to end. Instead of stopping at basic CRUD, it models the real operational boundaries of a multi-tenant SaaS control plane: database-enforced tenant isolation, dual-entrypoint async event processing, cryptographic audit trails, Stripe subscription enforcement, SSRF-safe outbound webhooks, and an auto-generated TypeScript SDK.
+
+The repository is organized as a **Bun workspace monorepo** backed by **20 formal feature specifications** (`docs/specs/`) and **22 annotated implementation guides** (`docs/guides/`), with a **17-table PostgreSQL 16 schema** managed through Drizzle ORM.
+
+---
+
+## Visual Tour & Implemented Screens
+
+### 1. Landing Page & Developer Portal Hero
+![Landing Page & Developer Portal Hero](/images/projects/nest-saas-platform/00-landing-page-hero.jpg)
+*Built in `apps/docs` using Next.js 16 and Fumadocs, presenting the multi-tenant control plane architecture, interactive OpenAPI v3 explorer, and 42 specs & guides.*
+
+### 2. Multi-Tenant Workspace Switcher, Plan Usage & Quick Actions
+![Multi-Tenant Workspace Switcher, Plan Usage & Quick Actions](/images/projects/nest-saas-platform/01-dashboard-overview-switcher.jpg)
+*The `apps/web` SaaS console (`Next.js 16`, `shadcn/ui` Base UI, `TanStack Query`) displaying active workspace context, real-time plan quota consumption, and quick operational actions.*
+
+### 3. Keyset Cursor-Paginated Projects with ETag / If-Match Optimistic Locking
+![Keyset Cursor-Paginated Projects with ETag / If-Match Optimistic Locking](/images/projects/nest-saas-platform/02-projects-cursor-pagination.jpg)
+*Workspace-scoped projects table powered by keyset cursor pagination and protected against lost updates using `ETag` / `If-Match` `412 Precondition Failed` optimistic concurrency control.*
+
+### 4. Scoped Machine API Keys (`nsa_live_*`, SHA-256 Hashed, PBAC Scopes)
+![Scoped Machine API Keys (nsa_live_*, SHA-256 hashed, PBAC scopes)](/images/projects/nest-saas-platform/03-scoped-api-keys.png)
+*Machine-to-machine `nsa_live_*` API key lifecycle management: plaintext keys are displayed once on creation, stored as SHA-256 hashes, and enforced via granular PBAC scopes (`projects:read`, `projects:write`, `webhooks:write`).*
+
+### 5. Tamper-Evident Audit Logs (SHA-256 Hash Chain + Live Redis Pub/Sub SSE)
+![Tamper-Evident Audit Logs (SHA-256 Hash Chain + Live Redis Pub/Sub SSE)](/images/projects/nest-saas-platform/04-audit-logs-live-sse.jpg)
+*Cryptographically chained audit trail (`audit_logs`) where each entry links to the previous SHA-256 hash, streamed in real time to the dashboard over Redis Pub/Sub and Server-Sent Events (SSE).*
+
+### 6. Stripe Billing, Plan Quotas & Instant Redis Quota Invalidation
+![Stripe Billing, Plan Quotas & Instant Redis Quota Invalidation](/images/projects/nest-saas-platform/05-billing-stripe-plans.png)
+*Stripe Checkout, Customer Portal, and raw-body webhook signature verification synchronized with `subscriptions` and `stripe_events`, triggering instant Redis quota invalidation across `FREE`, `PRO`, and `ENTERPRISE` tiers.*
+
+### 7. HMAC-SHA256 Outbound Webhooks, Delivery History & Circuit Breakers
+![HMAC-SHA256 Outbound Webhooks, Delivery History & Circuit Breakers](/images/projects/nest-saas-platform/06-outbound-webhooks-deliveries.png)
+*SSRF-safe outbound webhook management (`webhook_endpoints`, `webhook_deliveries`) featuring `X-Webhook-Signature` HMAC-SHA256 signing, W3C `traceparent` header propagation, exponential retry backoff, and circuit breakers.*
+
+### 8. Auth Split-Screen with Tenant Isolation Pipeline SVG & Control Plane Status
+![Auth Split-Screen with Tenant Isolation Pipeline SVG & Control Plane Status](/images/projects/nest-saas-platform/07-auth-login-showcase.png)
+*Authentication flow supporting dual JWT access/refresh token rotation with family reuse detection, email verification, password reset, and live control plane status.*
+
+---
+
+## Monorepo Architecture
+
+```text
+nest-saas-platform/
+├── apps/
+│   ├── api/                 # NestJS 12 ESM HTTP API (src/main.ts) + Kafka Worker (src/worker.ts)
+│   ├── web/                 # Next.js 16 + shadcn/ui (Base UI) + TanStack Query SaaS console
+│   └── docs/                # Next.js 16 + Fumadocs OpenAPI v3 portal, specs & guides
+├── packages/
+│   └── sdk/                 # @nest-saas/sdk generated from openapi.json (openapi-fetch)
+├── infra/
+│   └── observability/       # Prometheus, Grafana Tempo, and provisioned Grafana dashboards
+├── docs/
+│   ├── specs/               # 20 formal feature specifications
+│   └── guides/              # 22 annotated architectural & implementation guides
+├── docker-compose.yml       # Postgres 16, Redis 7, Kafka (KRaft), Kafka UI, Mailpit, Tempo, Prometheus, Grafana
+└── docker-compose.test.yml  # Isolated test PostgreSQL (5434) & Redis (6380)
+```
+
+---
+
+## Core Engineering Highlights
+
+### Backend API & Dual-Process Worker (`apps/api`)
+- **Modular NestJS 12 (ESM):** Organized by domain features (`auth`, `workspaces`, `projects`, `billing`, `api-keys`, `audit-logs`, `outbound-webhooks`, `outbox`, `invitations`, `idempotency`, `janitor`, `metrics`, `telemetry`, `worker`, `admin`, `health`) using `zod` + `StandardSchemaValidationPipe` and RFC 7807 Problem Details.
+- **PostgreSQL 16 Row-Level Security (RLS):** Every workspace-scoped query executes inside a transaction with `SET LOCAL app.current_tenant_id`, enforced at the PostgreSQL engine level alongside NestJS `TenantContext` guards across a 17-table Drizzle ORM schema (`users`, `workspaces`, `workspace_members`, `subscriptions`, `projects`, `refresh_tokens`, `password_reset_tokens`, `email_verification_tokens`, `stripe_events`, `idempotency_keys`, `outbox_events`, `processed_events`, `audit_logs`, `api_keys`, `workspace_invitations`, `webhook_endpoints`, `webhook_deliveries`).
+- **Authentication & Scoped API Keys:** Timing-safe JWT access/refresh token rotation with `family_id` reuse detection, plus `nsa_live_*` machine API keys hashed with SHA-256 and restricted by PBAC scopes.
+- **Reliability Primitives:** Keyset cursor pagination, `Idempotency-Key` deduplication (`@nestjs/idempotency`), distributed locks (`@nestjs/locks`), and `ETag` / `If-Match` `412 Precondition Failed` optimistic locking.
+- **Transactional Outbox & Apache Kafka (KRaft):** Domain events are persisted atomically in `outbox_events` and relayed by `src/worker.ts` to Kafka, with consumer deduplication (`processed_events`), Dead-Letter Queue (DLQ) inspection/replay, and Mailpit SMTP delivery for workspace invitations.
+- **Stripe Billing & Redis 7 Quotas:** Raw-body Stripe webhook verification with idempotent `stripe_events` tracking, paired with Redis 7 Lua/sliding-window rate limits and instant quota invalidation.
+- **Outbound Webhooks & Audit Logs:** SSRF-safe webhook delivery with `X-Webhook-Signature` HMAC-SHA256 signing, W3C `traceparent` propagation, and circuit breakers; plus SHA-256 hash-chained `audit_logs` streamed live over Redis Pub/Sub and SSE.
+
+### Observability, SDK & Frontend Ecosystem
+- **Full-Stack Observability (`infra/observability/`):** `@nestjs/observe` integration, Prometheus `/metrics` endpoint (`prom-client`), OpenTelemetry OTLP trace exporting (`src/telemetry/otel.ts`) to Grafana Tempo, and pre-provisioned Grafana dashboards (`nest-saas-ops.json`).
+- **Auto-Generated Typed SDK (`packages/sdk`):** `@nest-saas/sdk` generated directly from `apps/api/openapi.json` via `openapi-typescript` and `openapi-fetch`.
+- **Web Console (`apps/web`):** Built with Next.js 16, React 19, `shadcn/ui` (`@base-ui/react`), Tailwind CSS v4, TanStack Query v5, and React Hook Form + Zod.
+- **Developer Portal (`apps/docs`):** Built with Next.js 16 and Fumadocs (`fumadocs-core`, `fumadocs-ui`, `fumadocs-openapi`), serving the interactive OpenAPI v3 reference, 20 specs, and 22 guides.
+
+---
+
+## Verification & Testing Pyramid
+
+The monorepo enforces multi-layer verification in GitHub Actions (`.github/workflows/ci.yml`):
+- **API Unit & Integration:** `tsc --noEmit`, `oxlint --type-aware`, Prettier, and Vitest across **64 API spec/E2E test files**.
+- **Real Infrastructure E2E:** Supertest suite running against live **PostgreSQL 16** (with RLS) and **Redis 7** containers.
+- **SDK, Docs & Web:** `@nest-saas/sdk` build & Vitest suite, Fumadocs OpenAPI static SSG build, **14 Web Vitest component/schema specs**, and **Playwright** live full-stack browser E2E tests.
+- **Containerized Stack:** Multi-stage Docker builds (`api`, `worker`, `web`, `docs`) validated via `docker compose --profile app build`.
