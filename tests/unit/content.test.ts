@@ -13,7 +13,7 @@ import { educations } from "@/app/data/education";
 describe("Site Configuration", () => {
   it("has correct owner identity and canonical URL", () => {
     expect(siteConfig.name).toBe("Edmealem Kassahun");
-    expect(siteConfig.siteUrl).toBe("https://edmealem.dev");
+    expect(siteConfig.siteUrl).toBe("https://edmealem-dev.vercel.app");
     expect(siteConfig.githubUsername).toBe("edmealem-k");
     expect(siteConfig.email).toBe("edmealemkassahun@gmail.com");
     expect(siteConfig.resumeUrl).toBe("/resume.pdf");

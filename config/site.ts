@@ -32,7 +32,7 @@ export interface SiteConfig {
 
 export const siteConfig: SiteConfig = {
   name: "Edmealem Kassahun",
-  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://edmealem.dev",
+  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://edmealem-dev.vercel.app",
   title: "Edmealem Kassahun — Software Engineer | Backend-Focused Full-Stack Developer",
   shortTitle: "Software Engineer & Backend Developer",
   headline: "Full-stack & backend developer building reliable web applications.",
