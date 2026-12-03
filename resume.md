@@ -46,7 +46,7 @@ Backend-focused software engineer and full-stack developer with 3+ years of expe
 
 **nest-saas-platform — Multi-Tenant Enterprise SaaS Monorepo**  
 *Stack: NestJS 12, Next.js 16, TypeScript, PostgreSQL 16 (RLS), Drizzle ORM, Apache Kafka (KRaft), Redis 7, Stripe, OpenTelemetry, Fumadocs*
-- Architected a spec-driven, multi-tenant SaaS monorepo (20 specs, 22 guides) combining a NestJS 12 ESM HTTP API, an async Kafka worker, a Next.js 16 + `shadcn/ui` console, a Fumadocs OpenAPI portal, and an auto-generated `@nest-saas/sdk`.
+- Architected a spec-driven, multi-tenant SaaS monorepo (21 specs, 23 guides) with `@nest-saas/db`, `@nest-saas/core`, a NestJS 12 ESM HTTP API, a dedicated Kafka/Janitor worker, a Next.js 16 + `shadcn/ui` console, a Fumadocs OpenAPI portal, and an auto-generated `@nest-saas/sdk`.
 - Enforced database-level tenant isolation via PostgreSQL 16 Row-Level Security (`SET LOCAL app.current_tenant_id`) across a 17-table Drizzle schema, alongside dual JWT refresh rotation, `nsa_live_*` PBAC API keys, `Idempotency-Key` deduplication, and `ETag`/`If-Match` optimistic locking.
 - Built a Transactional Outbox + Apache Kafka (KRaft) event pipeline with DLQ replay, Stripe billing with Redis Lua/sliding-window quotas, SSRF-safe HMAC-SHA256 outbound webhooks with circuit breakers, and SHA-256 hash-chained audit logs streamed via live Redis Pub/Sub SSE.
 - Instrumented full-stack observability using OpenTelemetry OTLP traces, Prometheus `/metrics`, Grafana Tempo, and provisioned dashboards, backed by 64 API Vitest/Supertest specs and Playwright live E2E suites.

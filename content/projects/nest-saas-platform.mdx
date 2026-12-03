@@ -18,9 +18,9 @@ published: true
 
 ## Overview
 
-`nest-saas-platform` is a flagship multi-tenant SaaS monorepo built to demonstrate production backend and full-stack engineering patterns end to end. Instead of stopping at basic CRUD, it models the real operational boundaries of a multi-tenant SaaS control plane: database-enforced tenant isolation, dual-entrypoint async event processing, cryptographic audit trails, Stripe subscription enforcement, SSRF-safe outbound webhooks, and an auto-generated TypeScript SDK.
+`nest-saas-platform` is a flagship multi-tenant SaaS monorepo built to demonstrate production backend and full-stack engineering patterns end to end. Instead of stopping at basic CRUD, it models the real operational boundaries of a multi-tenant SaaS control plane: database-enforced tenant isolation, decoupled API and Kafka worker processes backed by shared core and database packages, cryptographic audit trails, Stripe subscription enforcement, SSRF-safe outbound webhooks, and an auto-generated TypeScript SDK.
 
-The repository is organized as a **Bun workspace monorepo** backed by **20 formal feature specifications** (`docs/specs/`) and **22 annotated implementation guides** (`docs/guides/`), with a **17-table PostgreSQL 16 schema** managed through Drizzle ORM.
+The repository is organized as a **Bun workspace monorepo** backed by **21 formal feature specifications** (`docs/specs/`) and **23 annotated implementation guides** (`docs/guides/`), with a **17-table PostgreSQL 16 schema** managed through Drizzle ORM.
 
 ---
 
@@ -28,7 +28,7 @@ The repository is organized as a **Bun workspace monorepo** backed by **20 forma
 
 ### 1. Landing Page & Developer Portal Hero
 ![Landing Page & Developer Portal Hero](/images/projects/nest-saas-platform/00-landing-page-hero.jpg)
-*Built in `apps/docs` using Next.js 16 and Fumadocs, presenting the multi-tenant control plane architecture, interactive OpenAPI v3 explorer, and 42 specs & guides.*
+*Built in `apps/docs` using Next.js 16 and Fumadocs, presenting the multi-tenant control plane architecture, interactive OpenAPI v3 explorer, and 44 specs & guides.*
 
 ### 2. Multi-Tenant Workspace Switcher, Plan Usage & Quick Actions
 ![Multi-Tenant Workspace Switcher, Plan Usage & Quick Actions](/images/projects/nest-saas-platform/01-dashboard-overview-switcher.jpg)
@@ -65,16 +65,19 @@ The repository is organized as a **Bun workspace monorepo** backed by **20 forma
 ```text
 nest-saas-platform/
 ├── apps/
-│   ├── api/                 # NestJS 12 ESM HTTP API (src/main.ts) + Kafka Worker (src/worker.ts)
+│   ├── api/                 # NestJS 12 ESM HTTP API, Swagger & OpenAPI export (src/main.ts)
+│   ├── worker/              # NestJS 12 Kafka consumer, Outbox relay & Redis-locked Janitor (src/worker.ts)
 │   ├── web/                 # Next.js 16 + shadcn/ui (Base UI) + TanStack Query SaaS console
 │   └── docs/                # Next.js 16 + Fumadocs OpenAPI v3 portal, specs & guides
 ├── packages/
+│   ├── db/                  # @nest-saas/db — Framework-free Drizzle schema, relations & migrations
+│   ├── core/                # @nest-saas/core — Shared NestJS modules (Db, Config, Redis, Outbox, Mail, Telemetry)
 │   └── sdk/                 # @nest-saas/sdk generated from openapi.json (openapi-fetch)
 ├── infra/
 │   └── observability/       # Prometheus, Grafana Tempo, and provisioned Grafana dashboards
 ├── docs/
-│   ├── specs/               # 20 formal feature specifications
-│   └── guides/              # 22 annotated architectural & implementation guides
+│   ├── specs/               # 21 formal feature specifications
+│   └── guides/              # 23 annotated architectural & implementation guides
 ├── docker-compose.yml       # Postgres 16, Redis 7, Kafka (KRaft), Kafka UI, Mailpit, Tempo, Prometheus, Grafana
 └── docker-compose.test.yml  # Isolated test PostgreSQL (5434) & Redis (6380)
 ```
@@ -83,20 +86,20 @@ nest-saas-platform/
 
 ## Core Engineering Highlights
 
-### Backend API & Dual-Process Worker (`apps/api`)
-- **Modular NestJS 12 (ESM):** Organized by domain features (`auth`, `workspaces`, `projects`, `billing`, `api-keys`, `audit-logs`, `outbound-webhooks`, `outbox`, `invitations`, `idempotency`, `janitor`, `metrics`, `telemetry`, `worker`, `admin`, `health`) using `zod` + `StandardSchemaValidationPipe` and RFC 7807 Problem Details.
+### Backend API, Worker & Shared Packages (`apps/api`, `apps/worker`, `packages/core`, `packages/db`)
+- **Layered Monorepo Architecture:** Framework-free `@nest-saas/db` (Drizzle schema & migrations) feeds controller-free `@nest-saas/core` NestJS modules (`DbModule`, `AppConfigModule`, `RedisModule`, `OutboxModule`, `AuditLogsCoreModule`, `OutboundWebhooksCoreModule`, `AppMailModule`, `MetricsCoreModule`, `initOtel`), consumed independently by `apps/api` and `apps/worker`.
 - **PostgreSQL 16 Row-Level Security (RLS):** Every workspace-scoped query executes inside a transaction with `SET LOCAL app.current_tenant_id`, enforced at the PostgreSQL engine level alongside NestJS `TenantContext` guards across a 17-table Drizzle ORM schema (`users`, `workspaces`, `workspace_members`, `subscriptions`, `projects`, `refresh_tokens`, `password_reset_tokens`, `email_verification_tokens`, `stripe_events`, `idempotency_keys`, `outbox_events`, `processed_events`, `audit_logs`, `api_keys`, `workspace_invitations`, `webhook_endpoints`, `webhook_deliveries`).
 - **Authentication & Scoped API Keys:** Timing-safe JWT access/refresh token rotation with `family_id` reuse detection, plus `nsa_live_*` machine API keys hashed with SHA-256 and restricted by PBAC scopes.
 - **Reliability Primitives:** Keyset cursor pagination, `Idempotency-Key` deduplication (`@nestjs/idempotency`), distributed locks (`@nestjs/locks`), and `ETag` / `If-Match` `412 Precondition Failed` optimistic locking.
-- **Transactional Outbox & Apache Kafka (KRaft):** Domain events are persisted atomically in `outbox_events` and relayed by `src/worker.ts` to Kafka, with consumer deduplication (`processed_events`), Dead-Letter Queue (DLQ) inspection/replay, and Mailpit SMTP delivery for workspace invitations.
+- **Transactional Outbox & Apache Kafka (KRaft):** Domain events are persisted atomically in `outbox_events` and relayed by `apps/worker` to Kafka, with consumer deduplication (`processed_events`), Dead-Letter Queue (DLQ) inspection/replay, and Mailpit SMTP delivery for workspace invitations.
 - **Stripe Billing & Redis 7 Quotas:** Raw-body Stripe webhook verification with idempotent `stripe_events` tracking, paired with Redis 7 Lua/sliding-window rate limits and instant quota invalidation.
 - **Outbound Webhooks & Audit Logs:** SSRF-safe webhook delivery with `X-Webhook-Signature` HMAC-SHA256 signing, W3C `traceparent` propagation, and circuit breakers; plus SHA-256 hash-chained `audit_logs` streamed live over Redis Pub/Sub and SSE.
 
 ### Observability, SDK & Frontend Ecosystem
-- **Full-Stack Observability (`infra/observability/`):** `@nestjs/observe` integration, Prometheus `/metrics` endpoint (`prom-client`), OpenTelemetry OTLP trace exporting (`src/telemetry/otel.ts`) to Grafana Tempo, and pre-provisioned Grafana dashboards (`nest-saas-ops.json`).
+- **Full-Stack Observability (`infra/observability/`):** `@nestjs/observe` integration, Prometheus `/metrics` endpoint (`prom-client`), OpenTelemetry OTLP trace exporting (`@nest-saas/core/telemetry`) to Grafana Tempo, and pre-provisioned Grafana dashboards (`nest-saas-ops.json`).
 - **Auto-Generated Typed SDK (`packages/sdk`):** `@nest-saas/sdk` generated directly from `apps/api/openapi.json` via `openapi-typescript` and `openapi-fetch`.
 - **Web Console (`apps/web`):** Built with Next.js 16, React 19, `shadcn/ui` (`@base-ui/react`), Tailwind CSS v4, TanStack Query v5, and React Hook Form + Zod.
-- **Developer Portal (`apps/docs`):** Built with Next.js 16 and Fumadocs (`fumadocs-core`, `fumadocs-ui`, `fumadocs-openapi`), serving the interactive OpenAPI v3 reference, 20 specs, and 22 guides.
+- **Developer Portal (`apps/docs`):** Built with Next.js 16 and Fumadocs (`fumadocs-core`, `fumadocs-ui`, `fumadocs-openapi`), serving the interactive OpenAPI v3 reference, 21 specs, and 23 guides.
 
 ---
 

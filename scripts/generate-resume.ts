@@ -303,7 +303,7 @@ const htmlContent = `<!DOCTYPE html>
       </div>
       <div class="project-stack">Stack: NestJS 12, Next.js 16, TypeScript, PostgreSQL 16 (RLS), Drizzle ORM, Apache Kafka (KRaft), Redis 7, Stripe, OpenTelemetry, Fumadocs</div>
       <ul class="bullets">
-        <li>Architected a spec-driven multi-tenant SaaS monorepo (20 specs, 22 guides) combining a NestJS 12 ESM API, an async Kafka worker, a Next.js 16 + shadcn/ui console, a Fumadocs OpenAPI portal, and an auto-generated <code>@nest-saas/sdk</code>.</li>
+        <li>Architected a spec-driven multi-tenant SaaS monorepo (21 specs, 23 guides) with <code>@nest-saas/db</code>, <code>@nest-saas/core</code>, a NestJS 12 ESM API, a dedicated Kafka/Janitor worker, a Next.js 16 + shadcn/ui console, a Fumadocs OpenAPI portal, and an auto-generated <code>@nest-saas/sdk</code>.</li>
         <li>Enforced database-level tenant isolation via PostgreSQL 16 Row-Level Security (<code>SET LOCAL app.current_tenant_id</code>) across a 17-table Drizzle schema, with dual JWT refresh rotation, <code>nsa_live_*</code> PBAC API keys, idempotency keys, and <code>ETag</code>/<code>If-Match</code> optimistic locking.</li>
         <li>Built a Transactional Outbox + Apache Kafka (KRaft) event pipeline with DLQ replay, Stripe billing with Redis Lua/sliding-window quotas, HMAC-SHA256 outbound webhooks with circuit breakers, and SHA-256 hash-chained live SSE audit logs.</li>
         <li>Instrumented OpenTelemetry OTLP traces, Prometheus <code>/metrics</code>, and Grafana Tempo dashboards, backed by 64 API Vitest/Supertest specs and Playwright live E2E suites.</li>
