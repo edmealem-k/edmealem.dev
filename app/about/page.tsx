@@ -11,12 +11,12 @@ export const metadata: Metadata = {
   title: `About | ${siteConfig.name}`,
   metadataBase: new URL(`${siteConfig.siteUrl}/about`),
   description:
-    "Learn about Edmealem Kassahun, a full-stack and backend developer focused on TypeScript, Node.js, Next.js, APIs, and software engineering.",
+    "Learn about Edmealem Kassahun, a backend-focused full-stack engineer specializing in TypeScript, Go, NestJS, Next.js, PostgreSQL (RLS), Apache Kafka, and multi-tenant SaaS architectures.",
   openGraph: {
     title: `About | ${siteConfig.name}`,
     url: `${siteConfig.siteUrl}/about`,
     description:
-      "Learn about Edmealem Kassahun, a full-stack and backend developer focused on TypeScript, Node.js, Next.js, APIs, and software engineering.",
+      "Learn about Edmealem Kassahun, a backend-focused full-stack engineer specializing in TypeScript, Go, NestJS, Next.js, PostgreSQL (RLS), Apache Kafka, and multi-tenant SaaS architectures.",
     images: "/edmealem_kassahun.jpg",
   },
 };
@@ -36,22 +36,22 @@ export default function About() {
 
               <div className="dark:text-zinc-400 text-zinc-600 leading-relaxed space-y-4">
                 <p>
-                  I&apos;m a full-stack developer with a strong interest in backend engineering. I work primarily with TypeScript, React, Next.js, Node.js, and PostgreSQL, building application features that connect thoughtful user experiences with reliable APIs and data models.
+                  I&apos;m a backend-focused full-stack software engineer specializing in the modern TypeScript ecosystem (NestJS, Node.js, Next.js, Hono) and Go (Golang). I build production web applications, high-throughput APIs, event-driven workers, and multi-tenant SaaS systems backed by PostgreSQL and Redis.
                 </p>
                 <p>
-                  I earned a B.Sc. in Software Engineering from Bahir Dar University (2021–2025) with a 3.86/4.00 GPA. Since then, I&apos;ve continued building practical applications, learning from real-world engineering challenges, and working on projects that strengthen my understanding of software architecture.
+                  I earned a B.Sc. in Software Engineering from Bahir Dar University (2021–2025) with a 3.86/4.00 GPA (Great Distinction). Since then, I&apos;ve continued designing practical systems, exploring database internals and distributed architecture, and sharpening my engineering craft across production teams.
                 </p>
                 <p>
-                  In my professional work at Nexudy, I develop and maintain application features across frontend and backend services. I work with TypeScript, React/Next.js, Node.js, PostgreSQL, authentication and authorization, and external integrations, contributing to API design and features spanning packages in a shared codebase. I enjoy work that requires understanding the complete flow of an application rather than treating each endpoint or page in isolation.
+                  In my professional work at Nexudy, I engineer and maintain full-stack features across frontend workflows and backend microservices. I work with TypeScript, Next.js, Node.js, NestJS, and PostgreSQL—designing relational data models, authentication and authorization boundaries, and external integrations across a shared codebase.
                 </p>
                 <p>
-                  Outside my day-to-day work, I build personal projects to explore different areas of engineering. My current projects include <code className="font-incognito py-[0.15rem] px-1 rounded-sm font-medium dark:bg-primary-bg bg-secondary-bg dark:text-zinc-200 text-pink-500">hono-commerce</code>, a multi-tenant e-commerce platform under active development, and <code className="font-incognito py-[0.15rem] px-1 rounded-sm font-medium dark:bg-primary-bg bg-secondary-bg dark:text-zinc-200 text-pink-500">DevVault</code>, a developer-focused knowledge application. These give me room to experiment with authentication, modular application design, relational data, asynchronous processing, and ways of organizing technical knowledge.
+                  Outside my day-to-day work, I build in-depth engineering projects to explore system reliability end to end. My flagship project is <code className="font-incognito py-[0.15rem] px-1 rounded-sm font-medium dark:bg-primary-bg bg-secondary-bg dark:text-zinc-200 text-pink-500">nest-saas-platform</code>, a spec-driven multi-tenant SaaS monorepo featuring NestJS 12, Next.js 16, PostgreSQL 16 Row-Level Security, an Apache Kafka (KRaft) transactional outbox worker, Stripe billing with Redis quotas, live SSE cryptographic audit logs, and OpenTelemetry observability. I also build <code className="font-incognito py-[0.15rem] px-1 rounded-sm font-medium dark:bg-primary-bg bg-secondary-bg dark:text-zinc-200 text-pink-500">hono-commerce</code> (multi-tenant e-commerce with Hono RPC &amp; BullMQ), <code className="font-incognito py-[0.15rem] px-1 rounded-sm font-medium dark:bg-primary-bg bg-secondary-bg dark:text-zinc-200 text-pink-500">DevVault</code> (developer knowledge workspace), and <code className="font-incognito py-[0.15rem] px-1 rounded-sm font-medium dark:bg-primary-bg bg-secondary-bg dark:text-zinc-200 text-pink-500">build-redis-go</code> (an in-memory Redis server in Go over raw TCP).
                 </p>
                 <p>
-                  I&apos;m especially interested in backend architecture, distributed systems, DevOps, and the tradeoffs involved in building dependable software. I also enjoy documenting things I learn—whether that&apos;s a database decision, a useful development workflow, or a difficult bug—and sharing those notes through technical writing.
+                  I&apos;m especially interested in multi-tenant isolation, distributed event pipelines, observability (OpenTelemetry, Prometheus, Grafana), and the tradeoffs involved in building dependable software. I regularly document what I learn—from Drizzle ORM migrations to tenant boundaries—in long-form articles on my blog.
                 </p>
                 <p>
-                  I&apos;m open to collaborating on projects involving full-stack web development, TypeScript/Node.js APIs, SaaS applications, and third-party integrations.
+                  I&apos;m open to collaborating on projects involving full-stack SaaS architecture, TypeScript/NestJS/Node.js or Go APIs, event-driven backends, and third-party integrations.
                 </p>
               </div>
             </Slide>
