@@ -207,7 +207,7 @@ const htmlContent = `<!DOCTYPE html>
       <span class="contact-sep">|</span>
       <a href="https://github.com/edmealem-k">github.com/edmealem-k</a>
       <span class="contact-sep">|</span>
-      <a href="https://edmealem-dev.vercel.app/">edmealem.dev</a>
+      <a href="https://edmealem-dev.vercel.app/">edmealem-dev.vercel.app</a>
     </div>
   </div>
 

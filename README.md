@@ -2,7 +2,7 @@
 
 Personal portfolio and technical writing website for **Edmealem Kassahun**, a full-stack and backend developer working primarily with TypeScript, Node.js, Next.js, and PostgreSQL.
 
-**Website:** [edmealem.dev](https://edmealem.dev) *(planned custom domain; deployment and DNS to be confirmed)*  
+**Website:** [edmealem-dev.vercel.app](https://edmealem-dev.vercel.app) *(planned custom domain: `edmealem.dev`)*  
 **Repository:** [edmealem-k/edmealem.dev](https://github.com/edmealem-k/edmealem.dev)
 
 ## Goals
@@ -160,7 +160,7 @@ The original source code is licensed under the **MIT License, Copyright (c) 2023
 
 ## Contact
 
-- **Website:** [edmealem.dev](https://edmealem.dev)
+- **Website:** [edmealem-dev.vercel.app](https://edmealem-dev.vercel.app)
 - **GitHub:** [edmealem-k](https://github.com/edmealem-k)
 - **LinkedIn:** [edmealem-k](https://linkedin.com/in/edmealem-k)
 - **X:** [@edmealem_k](https://x.com/edmealem_k)

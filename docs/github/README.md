@@ -16,7 +16,7 @@ To update your live profile:
   <p><em>Building reliable web applications, distributed systems, and multi-tenant SaaS architectures.</em></p>
 
   <p>
-    <a href="https://edmealem.dev"><img src="https://img.shields.io/badge/Portfolio-edmealem.dev-090d16?style=flat-square&logo=safari&logoColor=33E092" alt="Portfolio" /></a>
+    <a href="https://edmealem-dev.vercel.app"><img src="https://img.shields.io/badge/Portfolio-edmealem--dev.vercel.app-090d16?style=flat-square&logo=safari&logoColor=33E092" alt="Portfolio" /></a>
     <a href="https://www.upwork.com/freelancers/~01d523ce2f1c1dc881"><img src="https://img.shields.io/badge/Upwork-Available%20for%20Hire-14a800?style=flat-square&logo=upwork&logoColor=white" alt="Upwork" /></a>
     <a href="https://linkedin.com/in/edmealem-k"><img src="https://img.shields.io/badge/LinkedIn-edmealem--k-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn" /></a>
     <a href="https://x.com/edmealem_k"><img src="https://img.shields.io/badge/X-@edmealem__k-000000?style=flat-square&logo=x&logoColor=white" alt="X" /></a>
@@ -31,7 +31,7 @@ To update your live profile:
 - 💼 **Senior Software Engineer at Nexudy**, engineering execution-governance platforms and full-stack microservices.
 - 🛠️ **Core Focus:** Modern **TypeScript ecosystem** (Next.js 16 App Router, Node.js, NestJS, Hono) and **Go (Golang)**.
 - 🛡️ **System Architecture:** Multi-tenant SaaS isolation (PostgreSQL 16 RLS), relational database modeling (Drizzle ORM, Prisma), event-driven pipelines (Apache Kafka, BullMQ, Redis), cryptographic audit trails, and OpenTelemetry observability.
-- ✍️ **Technical Writer:** Authoring deep-dive engineering guides at [**edmealem.dev/blog**](https://edmealem.dev/blog).
+- ✍️ **Technical Writer:** Authoring deep-dive engineering guides at [**edmealem-dev.vercel.app/blog**](https://edmealem-dev.vercel.app/blog).
 - 🎓 **Education:** B.Sc. in Software Engineering from **Bahir Dar University** (GPA: 3.86 / 4.00, Great Distinction).
 - 💬 **Available for Contracts:** Open to full-stack & backend engineering projects via [**Upwork**](https://www.upwork.com/freelancers/~01d523ce2f1c1dc881) ($18/hr).
 
@@ -69,9 +69,9 @@ To update your live profile:
 
 ### 📝 Recent Technical Articles
 
-- [**Multi-Tenant SaaS Architecture: A Practical Guide to Tenant Isolation**](https://edmealem.dev/blog/tenant-isolation-in-saas) — A code-rich guide to modeling tenants, enforcing database query boundaries, and carrying context across APIs, caches, and queues.
-- [**Drizzle ORM with PostgreSQL: A Practical Guide to Schemas, Relations, and Migrations**](https://edmealem.dev/blog/drizzle-orm-postgres-schemas-relations-migrations) — Hands-on guide to setup, inferred types, relations, typed queries, validation, and zero-downtime migrations.
-- [**Reliable Background Jobs in Node.js: Retries and Idempotency**](https://edmealem.dev/blog/reliable-background-jobs-nodejs) — Designing dependable background processing around durable state, BullMQ queues, and idempotent effects.
+- [**Multi-Tenant SaaS Architecture: A Practical Guide to Tenant Isolation**](https://edmealem-dev.vercel.app/blog/tenant-isolation-in-saas) — A code-rich guide to modeling tenants, enforcing database query boundaries, and carrying context across APIs, caches, and queues.
+- [**Drizzle ORM with PostgreSQL: A Practical Guide to Schemas, Relations, and Migrations**](https://edmealem-dev.vercel.app/blog/drizzle-orm-postgres-schemas-relations-migrations) — Hands-on guide to setup, inferred types, relations, typed queries, validation, and zero-downtime migrations.
+- [**Reliable Background Jobs in Node.js: Retries and Idempotency**](https://edmealem-dev.vercel.app/blog/reliable-background-jobs-nodejs) — Designing dependable background processing around durable state, BullMQ queues, and idempotent effects.
 
 ---
 

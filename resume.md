@@ -2,7 +2,7 @@
 
 **Software Engineer | Backend-Focused Full-Stack Developer**  
 Bahir Dar, Ethiopia | +251 908 005 801 | [edmealemkassahun@gmail.com](mailto:edmealemkassahun@gmail.com)  
-[linkedin.com/in/edmealem-k](https://linkedin.com/in/edmealem-k) | [github.com/edmealem-k](https://github.com/edmealem-k) | [edmealem.dev](https://edmealem-dev.vercel.app/)
+[linkedin.com/in/edmealem-k](https://linkedin.com/in/edmealem-k) | [github.com/edmealem-k](https://github.com/edmealem-k) | [edmealem-dev.vercel.app](https://edmealem-dev.vercel.app/)
 
 ---
 

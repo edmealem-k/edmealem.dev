@@ -30,7 +30,7 @@ All environment variables are optional. The site builds and renders completely w
 
 | Variable | Description | Default |
 |---|---|---|
-| `NEXT_PUBLIC_SITE_URL` | Canonical domain URL | `https://edmealem.dev` |
+| `NEXT_PUBLIC_SITE_URL` | Canonical domain URL | `https://edmealem-dev.vercel.app` |
 | `NEXT_PUBLIC_CONTACT_EMAIL` | Public contact email address | (Undefined / hidden) |
 | `NEXT_PUBLIC_GITHUB_USERNAME` | GitHub username for contribution graph | `edmealem-k` |
 | `NEXT_PUBLIC_GITHUB_JOIN_YEAR` | Year joined GitHub for contribution graph | `2021` |

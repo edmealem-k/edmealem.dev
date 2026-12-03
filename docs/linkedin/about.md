@@ -29,7 +29,7 @@ Featured Systems & Open-Source:
 • edmealem.dev: A personal portfolio and technical blog platform built with Next.js 16, React 19, Bun, and a local MDX content engine.
 
 Background & Education:
-I hold a B.Sc. in Software Engineering from Bahir Dar University (2021–2025), graduating with Great Distinction (GPA: 3.86 / 4.00). I actively publish technical deep-dives on software architecture, tenant isolation, and database modeling at edmealem.dev/blog.
+I hold a B.Sc. in Software Engineering from Bahir Dar University (2021–2025), graduating with Great Distinction (GPA: 3.86 / 4.00). I actively publish technical deep-dives on software architecture, tenant isolation, and database modeling at edmealem-dev.vercel.app/blog.
 
 Technical Expertise:
 • Languages: TypeScript, JavaScript, Go (Golang), Python, SQL
@@ -40,7 +40,7 @@ Technical Expertise:
 Let's connect:
 Whether you are scaling an engineering team, building a new SaaS product, or looking for an experienced full-stack engineer:
 ✉️ Email: edmealemkassahun@gmail.com
-🌐 Portfolio: https://edmealem.dev
+🌐 Portfolio: https://edmealem-dev.vercel.app
 💼 Upwork: https://www.upwork.com/freelancers/~01d523ce2f1c1dc881
 ```
 
@@ -68,5 +68,5 @@ TypeScript | Node.js | NestJS | Next.js | Go (Golang) | PostgreSQL | Drizzle ORM
 
 Feel free to reach out for software engineering roles, technical advisory, or freelance consulting:
 • Email: edmealemkassahun@gmail.com
-• Website: https://edmealem.dev
+• Website: https://edmealem-dev.vercel.app
 ```
