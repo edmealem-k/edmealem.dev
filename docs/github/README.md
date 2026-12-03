@@ -30,7 +30,7 @@ To update your live profile:
 
 - 💼 **Senior Software Engineer at Nexudy**, engineering execution-governance platforms and full-stack microservices.
 - 🛠️ **Core Focus:** Modern **TypeScript ecosystem** (Next.js 16 App Router, Node.js, NestJS, Hono) and **Go (Golang)**.
-- 🛡️ **System Architecture:** Multi-tenant SaaS isolation, relational database modeling (PostgreSQL, Drizzle ORM, Prisma), distributed task queues (BullMQ, Redis), and robust authentication (Better-Auth, RS256 JWT).
+- 🛡️ **System Architecture:** Multi-tenant SaaS isolation (PostgreSQL 16 RLS), relational database modeling (Drizzle ORM, Prisma), event-driven pipelines (Apache Kafka, BullMQ, Redis), cryptographic audit trails, and OpenTelemetry observability.
 - ✍️ **Technical Writer:** Authoring deep-dive engineering guides at [**edmealem.dev/blog**](https://edmealem.dev/blog).
 - 🎓 **Education:** B.Sc. in Software Engineering from **Bahir Dar University** (GPA: 3.86 / 4.00, Great Distinction).
 - 💬 **Available for Contracts:** Open to full-stack & backend engineering projects via [**Upwork**](https://www.upwork.com/freelancers/~01d523ce2f1c1dc881) ($18/hr).
@@ -57,6 +57,7 @@ To update your live profile:
 
 | Repository | Description | Key Technologies |
 | :--- | :--- | :--- |
+| [**`nest-saas-platform`**](https://github.com/edmealem-k/nest-saas-platform) | Spec-driven multi-tenant SaaS monorepo with 17-table PostgreSQL RLS schema, Kafka outbox worker, Stripe quotas, live SSE audit logs, HMAC webhooks, OpenTelemetry, and `@nest-saas/sdk` | NestJS 12, Next.js 16, Drizzle ORM, Kafka, Redis 7, Stripe |
 | [**`hono-commerce`**](https://github.com/edmealem-k/hono-commerce) | Multi-tenant SaaS commerce platform with isolated S3 storage and BullMQ queues | Next.js 16, Hono RPC, Drizzle ORM, PostgreSQL, Redis |
 | [**`build-redis-go`**](https://github.com/edmealem-k/build-redis-go) | In-memory Redis key-value server built from scratch with TCP networking and RESP protocol | Go (Golang), TCP, Redis RESP |
 | [**`edmealem.dev`**](https://github.com/edmealem-k/edmealem.dev) | Personal portfolio and technical blog platform with local MDX content engine | Next.js 16, React 19, Bun, Tailwind CSS |

@@ -42,6 +42,7 @@ WHAT I BRING TO YOUR PROJECT:
 • Modern Frontends: Fast, accessible web applications powered by ReactJS, NextJS (App Router), Tailwind CSS, and TanStack Query.
 
 RECENT SYSTEMS & PLATFORMS BUILT:
+• Enterprise Multi-Tenant SaaS Platform (nest-saas-platform): Spec-driven monorepo (NestJS 12, NextJS 16, shadcn/ui, Fumadocs OpenAPI) with 17-table PostgreSQL 16 RLS isolation, Transactional Outbox + Apache Kafka (KRaft) worker, Stripe billing with Redis Lua quotas, SHA-256 hash-chained live SSE audit logs, HMAC-SHA256 outbound webhooks with circuit breakers, OpenTelemetry/Prometheus/Grafana observability, and auto-generated TypeScript SDK.
 • Multi-Tenant E-Commerce Platform (hono-commerce): Enterprise monorepo with NextJS 16, Hono RPC, Bun, Drizzle ORM, Redis BullMQ queues, and isolated AWS S3 storage.
 • Execution Governance Platform (Nexudy): Full-stack product workflows aligning executive leadership with delivery teams around verified execution.
 • AI-Powered School Management System (Askuala Link): Real-time communication, grading engines, and automated SMS/reporting servicing thousands of students and teachers.
@@ -152,3 +153,9 @@ Let us discuss your project! Send me a message with your requirements, and we ca
 - **Role:** Backend Node.js Developer
 - **Description:** Real-time school communication, automated report card engines, and attendance/inventory management for thousands of students.
 - **Skills & Deliverables:** `Node.js`, `Express.js`, `MySQL`, `WebSockets`, `REST APIs`
+
+### 4. NestJS Enterprise SaaS Platform (`nest-saas-platform`)
+- **Role:** Lead Full-Stack Architect & Developer
+- **Description:**  
+  Engineered a spec-driven, multi-tenant SaaS monorepo (20 formal specs, 22 architectural guides) powered by NestJS 12, Next.js 16, shadcn/ui, Fumadocs OpenAPI, and an auto-generated `@nest-saas/sdk`. Implements PostgreSQL 16 Row-Level Security (`SET LOCAL app.current_tenant_id`) across a 17-table Drizzle ORM schema, dual-process Transactional Outbox + Apache Kafka (KRaft) worker with DLQ replay, `nsa_live_*` PBAC-scoped API keys, `Idempotency-Key` + `ETag`/`If-Match` optimistic locking, Stripe billing with Redis 7 Lua/sliding-window quotas, SSRF-safe HMAC-SHA256 outbound webhooks with circuit breakers, SHA-256 hash-chained audit logs over live Redis Pub/Sub SSE, and full-stack OpenTelemetry/Prometheus/Grafana/Tempo observability.
+- **Skills & Deliverables:** `NestJS`, `Next.js`, `TypeScript`, `PostgreSQL`, `Redis`, `Apache Kafka`, `Stripe`, `Docker`, `OpenTelemetry`
