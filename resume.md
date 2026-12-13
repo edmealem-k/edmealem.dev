@@ -8,7 +8,7 @@ Bahir Dar, Ethiopia | +251 908 005 801 | [edmealemkassahun@gmail.com](mailto:edm
 
 ## PROFESSIONAL SUMMARY
 
-Backend-focused software engineer and full-stack developer with 3+ years of experience designing and scaling web applications, backend microservices, REST APIs, and real-time systems. Strong expertise in TypeScript and Go (Golang), with production experience across Node.js, NestJS, Hono, Express.js, Next.js, and Gin. Proficient in database architecture and schema modeling with PostgreSQL (including Row-Level Security), MySQL, Drizzle ORM, GORM, and Prisma, alongside event-driven pipelines utilizing Apache Kafka, Redis, and BullMQ. Proven track record taking features from architectural requirements through OpenTelemetry observability, automated testing, and deployment across multi-tenant SaaS, edtech, e-commerce, and execution-governance platforms.
+Backend-focused software engineer and full-stack developer with 3+ years of experience designing and scaling web applications, backend microservices, REST APIs, and real-time systems. Strong expertise in TypeScript and Go (Golang), with production experience across Node.js, NestJS, Hono, Express.js, Next.js, and Gin. Proficient in database architecture and schema modeling with PostgreSQL (including Row-Level Security), MySQL, Drizzle ORM, GORM, and Prisma, alongside event-driven pipelines utilizing Apache Kafka, Redis, and BullMQ. Proven track record taking features from architectural requirements through OpenTelemetry observability, automated testing, and deployment across multi-tenant SaaS, fintech capital deployment, edtech, and e-commerce platforms.
 
 ---
 
@@ -24,9 +24,9 @@ Backend-focused software engineer and full-stack developer with 3+ years of expe
 
 **Nexudy** — *Software Engineer*  
 *Seattle, WA, United States (Remote) | Nov 2025 – Present*
-- Build and maintain full-stack product features for an execution-governance platform used to align leadership, oversight, and delivery teams around verified execution.
-- Develop backend services and responsive frontend workflows using TypeScript, Next.js, Node.js, Nest.js, and PostgreSQL, focusing on reliable REST APIs and clean relational data models.
-- Collaborate across product and engineering to convert execution-risk and evidence-tracking requirements into production-ready software, backed by automated testing and CI/CD pipelines.
+- Engineer and maintain full-stack product features for an AI-powered capital deployment and staged-funding platform serving lenders, investors, and businesses across draw/tranche reviews, release approvals, and repayment tracking.
+- Build modular backend services and responsive frontend workflows using TypeScript, Next.js, Node.js, NestJS, and PostgreSQL, integrating third-party workflows such as DocuSign e-signatures and AI-assisted memo preparation.
+- Design clean relational data models, role-based approval workflows, and sealed audit records connecting funding conditions, release decisions, and payment evidence, backed by automated testing and CI/CD pipelines.
 
 **Askuala Link PLC** — *Backend Developer*  
 *Bahir Dar, Ethiopia (Hybrid / Remote) | Mar 2025 – Oct 2025*
