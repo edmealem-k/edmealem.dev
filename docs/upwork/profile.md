@@ -44,7 +44,7 @@ WHAT I BRING TO YOUR PROJECT:
 RECENT SYSTEMS & PLATFORMS BUILT:
 • Enterprise Multi-Tenant SaaS Platform (nest-saas-platform): Spec-driven monorepo (NestJS 12, NextJS 16, shadcn/ui, Fumadocs OpenAPI) with 17-table PostgreSQL 16 RLS isolation, Transactional Outbox + Apache Kafka (KRaft) worker, Stripe billing with Redis Lua quotas, SHA-256 hash-chained live SSE audit logs, HMAC-SHA256 outbound webhooks with circuit breakers, OpenTelemetry/Prometheus/Grafana observability, and auto-generated TypeScript SDK.
 • Multi-Tenant E-Commerce Platform (hono-commerce): Enterprise monorepo with NextJS 16, Hono RPC, Bun, Drizzle ORM, Redis BullMQ queues, and isolated AWS S3 storage.
-• Execution Governance Platform (Nexudy): Full-stack product workflows aligning executive leadership with delivery teams around verified execution.
+• Capital Deployment & Staged-Funding Platform (Nexudy): Full-stack workflows helping lenders, investors, and businesses manage draw/tranche approvals, DocuSign agreements, payment evidence, and sealed audit records.
 • AI-Powered School Management System (Askuala Link): Real-time communication, grading engines, and automated SMS/reporting servicing thousands of students and teachers.
 • High-Concurrency Go Microservice: Asymmetric RS256 JWT auth service with HttpOnly cookies, PostgreSQL/GORM, and Docker orchestration.
 
@@ -90,11 +90,11 @@ Let us discuss your project! Send me a message with your requirements, and we ca
 
 ### 1. Senior Software Engineer | Nexudy
 - **Dates:** November 2025 – Present
-- **Company Summary:** Nexudy is an execution-governance platform used to align leadership, oversight, and delivery teams around verified execution.
+- **Company Summary:** Nexudy is an AI-powered capital deployment and staged-funding platform helping lenders, investors, and businesses manage draw/tranche approvals, DocuSign agreements, payment evidence, and sealed audit records.
 - **Key Responsibilities & Achievements:**
-  - Build and maintain full-stack product features, turning execution-risk and evidence-tracking requirements into production-ready software.
-  - Develop robust backend microservices and responsive frontend workflows using TypeScript, NextJS, NodeJS, NestJS, and PostgreSQL.
-  - Design clean relational data models and performant REST APIs with attention to scalability and maintainable architecture.
+  - Engineer and maintain full-stack product features across intake, underwriting/memo preparation, draw/tranche release approvals, and repayment tracking.
+  - Develop modular backend services and responsive frontend workflows using TypeScript, NextJS, NodeJS, NestJS, and PostgreSQL, including DocuSign and AI-assisted document workflows.
+  - Design clean relational data models, role-based approval gates, and performant REST APIs linking funding conditions to sealed audit records.
   - Collaborate closely with cross-functional engineering and product teams, supported by automated testing and CI/CD practices.
 - **Tech Stack:** `TypeScript`, `NextJS`, `NodeJS`, `NestJS`, `PostgreSQL`, `Docker`, `REST APIs`, `CI/CD`
 
@@ -144,9 +144,9 @@ Let us discuss your project! Send me a message with your requirements, and we ca
   Architected and deployed a high-performance developer portfolio and technical blog platform built with Next.js 16 App Router, React 19, and Bun. Features a local MDX content engine with syntax highlighting, collapsible table of contents, automated 16:9 editorial cover generation, interactive GitHub contribution graph, and accessible dark-mode UI. Achieved 100/100 Lighthouse performance and Core Web Vitals on Vercel.
 - **Skills & Deliverables:** `Next.js`, `React`, `TypeScript`, `Tailwind CSS`, `Full-Stack Development`
 
-### 2. Nexudy – Execution Governance Platform
+### 2. Nexudy – AI-Powered Capital Deployment & Staged-Funding Platform
 - **Role:** Senior Software Engineer
-- **Description:** Execution governance platform aligning leadership and delivery teams around verified execution of deployed capital.
+- **Description:** Capital deployment platform helping lenders, investors, and businesses manage draw/tranche approvals, DocuSign agreements, payment evidence, and sealed audit records.
 - **Skills & Deliverables:** `TypeScript`, `Next.js`, `NestJS`, `PostgreSQL`, `Docker`
 
 ### 3. Askuala Link | AI-Powered SMS for African Schools

@@ -28,7 +28,7 @@ To update your live profile:
 
 ### 🚀 About Me
 
-- 💼 **Senior Software Engineer at Nexudy**, engineering execution-governance platforms and full-stack microservices.
+- 💼 **Senior Software Engineer at Nexudy**, engineering full-stack capital deployment & staged-funding workflows (draw/tranche approvals, DocuSign integrations, and sealed audit records).
 - 🛠️ **Core Focus:** Modern **TypeScript ecosystem** (Next.js 16 App Router, Node.js, NestJS, Hono) and **Go (Golang)**.
 - 🛡️ **System Architecture:** Multi-tenant SaaS isolation (PostgreSQL 16 RLS), relational database modeling (Drizzle ORM, Prisma), event-driven pipelines (Apache Kafka, BullMQ, Redis), cryptographic audit trails, and OpenTelemetry observability.
 - ✍️ **Technical Writer:** Authoring deep-dive engineering guides at [**edmealem-dev.vercel.app/blog**](https://edmealem-dev.vercel.app/blog).

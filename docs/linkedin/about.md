@@ -13,7 +13,7 @@
 ```text
 I am a backend-focused full-stack software engineer specializing in the modern TypeScript ecosystem (Next.js, Node.js, NestJS, Hono) and Go (Golang). I build production web applications, high-throughput APIs, and multi-tenant SaaS architectures designed for reliability and maintainability.
 
-Currently, I serve as Senior Software Engineer at Nexudy, where I engineer execution-governance platforms and full-stack microservices that align leadership and delivery teams around verified execution.
+Currently, I serve as Senior Software Engineer at Nexudy, where I engineer full-stack workflows for an AI-powered capital deployment and staged-funding platform helping lenders, investors, and businesses manage draw/tranche approvals, DocuSign agreements, payment evidence, and sealed audit records.
 
 What I bring to engineering teams:
 
@@ -24,6 +24,7 @@ What I bring to engineering teams:
 🚀 Fast, Accessible Frontends: Production web applications built with Next.js 16 (App Router), React 19, and Tailwind CSS.
 
 Featured Systems & Open-Source:
+• nest-saas-platform: Spec-driven multi-tenant SaaS monorepo with NestJS 12, Next.js 16, 17-table PostgreSQL 16 RLS schema, Apache Kafka (KRaft) outbox worker, Stripe billing with Redis Lua quotas, SHA-256 live SSE audit logs, HMAC-SHA256 webhooks, OpenTelemetry observability, and @nest-saas/sdk.
 • hono-commerce: An enterprise multi-tenant e-commerce monorepo with Next.js 16, Hono RPC, Drizzle ORM, Redis BullMQ queues, and isolated S3 storage.
 • build-redis-go: An in-memory Redis server built from scratch in Go with raw TCP networking and RESP protocol parsing.
 • edmealem.dev: A personal portfolio and technical blog platform built with Next.js 16, React 19, Bun, and a local MDX content engine.
@@ -53,7 +54,7 @@ Hi, I'm Edmealem. I'm a software engineer who cares deeply about the systems beh
 
 My primary stack centers on the modern TypeScript ecosystem (Next.js, Node.js, NestJS, Hono) and Go (Golang). From relational schemas in PostgreSQL to background workers in Redis/BullMQ and responsive UIs in React and Tailwind CSS, I enjoy working across the entire lifecycle of a product.
 
-At Nexudy, I work as a Senior Software Engineer building execution-governance platforms. My day-to-day work spans full-stack feature development, backend microservices, authentication/authorization boundaries, and performant API design.
+At Nexudy, I work as a Senior Software Engineer building an AI-powered capital deployment and staged-funding platform. My day-to-day work spans full-stack feature development across draw/tranche approvals, DocuSign integrations, PostgreSQL data modeling, authorization boundaries, and performant API design.
 
 Outside of full-time engineering, I:
 1. Build real-world architectures like hono-commerce (a pooled multi-tenant e-commerce platform) and custom network systems in Go (build-redis-go).
