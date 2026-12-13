@@ -16,9 +16,9 @@ export const experiences: Experience[] = [
     current: true,
     verifiedDates: true,
     summary:
-      "Build and maintain full-stack product features for an execution-governance platform used to align leadership, oversight, and delivery teams around verified execution. Develop backend services and responsive frontend workflows using TypeScript, Next.js, Node.js/NestJS, and PostgreSQL.",
+      "Engineer full-stack product features for Nexudy, an AI-powered capital deployment and staged-funding platform helping lenders, investors, and businesses manage draw/tranche approvals, funding conditions, DocuSign agreements, payment evidence, and sealed audit records. Build modular backend services, relational PostgreSQL data models, and responsive TypeScript, Next.js, and NestJS workflows backed by automated testing and CI/CD.",
     description:
-      "Build and maintain full-stack product features for an execution-governance platform used to align leadership, oversight, and delivery teams around verified execution. Develop backend services and responsive frontend workflows using TypeScript, Next.js, Node.js/NestJS, and PostgreSQL.",
+      "Engineer full-stack product features for Nexudy, an AI-powered capital deployment and staged-funding platform helping lenders, investors, and businesses manage draw/tranche approvals, funding conditions, DocuSign agreements, payment evidence, and sealed audit records. Build modular backend services, relational PostgreSQL data models, and responsive TypeScript, Next.js, and NestJS workflows backed by automated testing and CI/CD.",
   },
   {
     id: "askuala-link",
