@@ -1,6 +1,6 @@
 # Project Catalog #2: NestJS / Node.js REST API with Auth & PostgreSQL
 
-> **Status:** Ready to Create  
+> **Status:** Approved & Live  
 > **Cover Image:** [`docs/upwork/assets/02-nestjs-nodejs-rest-api.jpg`](../assets/02-nestjs-nodejs-rest-api.jpg)  
 > **Optional Sample UI/Architecture Images:** [`public/images/projects/nest-saas-platform/03-scoped-api-keys.png`](../../../public/images/projects/nest-saas-platform/03-scoped-api-keys.png)  
 

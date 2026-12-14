@@ -6,7 +6,8 @@ This directory contains the canonical documentation for Edmealem Kassahun's prof
 
 - [**`profile.md`**](./profile.md): Full verified copy of title, bio overview, 20 skills, employment history, education, hourly rate, and portfolio projects.
 - [**`catalog/01-stripe-billing-integration.md`**](./catalog/01-stripe-billing-integration.md): Project Catalog #1 — Stripe Billing & Webhook Integration *(Approved & Live)* (cover: `assets/01-stripe-billing-integration.jpg`).
-- [**`catalog/02-nestjs-nodejs-rest-api.md`**](./catalog/02-nestjs-nodejs-rest-api.md): Project Catalog #2 — NestJS / Node.js REST API & Auth (cover: `assets/02-nestjs-nodejs-rest-api.jpg`).
+- [**`catalog/02-nestjs-nodejs-rest-api.md`**](./catalog/02-nestjs-nodejs-rest-api.md): Project Catalog #2 — NestJS / Node.js REST API & Auth *(Approved & Live)* (cover: `assets/02-nestjs-nodejs-rest-api.jpg`).
+- [**`catalog/03-postgresql-drizzle-prisma-optimization.md`**](./catalog/03-postgresql-drizzle-prisma-optimization.md): Project Catalog #3 — PostgreSQL Schema, Drizzle/Prisma & Query Tuning (cover: `assets/03-postgresql-drizzle-prisma-optimization.jpg`).
 
 ---
 
