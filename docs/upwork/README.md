@@ -5,6 +5,7 @@ This directory contains the canonical documentation for Edmealem Kassahun's prof
 ## Documents
 
 - [**`profile.md`**](./profile.md): Full verified copy of title, bio overview, 20 skills, employment history, education, hourly rate, and portfolio projects.
+- [**`catalog/01-stripe-billing-integration.md`**](./catalog/01-stripe-billing-integration.md): Project Catalog #1 — Stripe Billing & Webhook Integration (with cover at `assets/01-stripe-billing-integration.jpg`).
 
 ---
 
