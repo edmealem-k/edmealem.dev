@@ -1,6 +1,6 @@
 # Project Catalog #1: Stripe Billing & Webhook Integration
 
-> **Status:** In Creation / Ready to Submit  
+> **Status:** Approved & Live  
 > **Cover Image:** [`docs/upwork/assets/01-stripe-billing-integration.jpg`](../assets/01-stripe-billing-integration.jpg)  
 > **Optional Sample UI Image:** [`public/images/projects/nest-saas-platform/05-billing-stripe-plans.png`](../../../public/images/projects/nest-saas-platform/05-billing-stripe-plans.png)  
 
