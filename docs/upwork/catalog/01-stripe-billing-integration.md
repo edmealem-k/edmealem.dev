@@ -31,7 +31,7 @@
 
 ## Step 3: Gallery
 
-- **Primary Cover:** `docs/upwork/assets/01-stripe-billing-integration.jpg` (2400×1350, 16:9, Upwork-compliant—no contact info or clickbait badges).
+- **Primary Cover:** `docs/upwork/assets/01-stripe-billing-integration.jpg` (2400×1800, 4:3 exact match for Upwork's Project Catalog cropper—no contact info or clickbait badges).
 - **Secondary Sample Screenshot (Optional):** `public/images/projects/nest-saas-platform/05-billing-stripe-plans.png` (shows real Stripe subscription & plan quota UI).
 
 ---

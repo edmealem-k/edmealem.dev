@@ -57,7 +57,7 @@ function renderUpworkCoverHtml(config: UpworkCoverConfig): string {
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       width: 1200px;
-      height: 675px;
+      height: 900px;
       overflow: hidden;
       font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
       background-color: #090d16;
@@ -66,7 +66,7 @@ function renderUpworkCoverHtml(config: UpworkCoverConfig): string {
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 56px 64px;
+      padding: 64px 72px;
     }
     .bg-grid {
       position: absolute;
@@ -79,22 +79,22 @@ function renderUpworkCoverHtml(config: UpworkCoverConfig): string {
     }
     .glow-1 {
       position: absolute;
-      width: 650px;
-      height: 650px;
+      width: 700px;
+      height: 700px;
       border-radius: 50%;
-      background: radial-gradient(circle, ${accent}25 0%, transparent 70%);
-      top: -200px;
-      right: -100px;
+      background: radial-gradient(circle, ${accent}28 0%, transparent 70%);
+      top: -220px;
+      right: -120px;
       z-index: 1;
     }
     .glow-2 {
       position: absolute;
-      width: 500px;
-      height: 500px;
+      width: 550px;
+      height: 550px;
       border-radius: 50%;
       background: radial-gradient(circle, rgba(56, 189, 248, 0.14) 0%, transparent 70%);
-      bottom: -200px;
-      left: -100px;
+      bottom: -220px;
+      left: -120px;
       z-index: 1;
     }
     .top-bar {
@@ -105,122 +105,91 @@ function renderUpworkCoverHtml(config: UpworkCoverConfig): string {
     .category-pill {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 8px 16px;
+      gap: 10px;
+      padding: 10px 18px;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.04);
       border: 1px solid rgba(255, 255, 255, 0.1);
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 13px;
+      font-size: 14px;
       font-weight: 600;
       letter-spacing: 0.8px;
       text-transform: uppercase;
       color: ${accent};
     }
     .category-dot {
-      width: 7px;
-      height: 7px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       background: ${accent};
       box-shadow: 0 0 10px ${accent};
     }
-    .main-grid {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 48px;
-      flex: 1;
-      z-index: 10;
-    }
-    .text-column {
-      flex: 1.15;
-      max-width: 630px;
-    }
-    .visual-column {
-      flex: 0.85;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-    }
-    h1.title {
-      font-size: 46px;
-      font-weight: 800;
-      line-height: 1.16;
-      letter-spacing: -1px;
-      color: #ffffff;
-      margin-bottom: 18px;
-    }
-    p.subtitle {
-      font-size: 19px;
-      font-weight: 400;
-      line-height: 1.48;
-      color: #94a3b8;
-      margin-bottom: 28px;
-    }
-    .tech-badges-row {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .tech-badge {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      padding: 8px 14px;
-      background: rgba(18, 24, 38, 0.72);
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      border-radius: 10px;
-    }
-    .tech-icon { display: flex; align-items: center; justify-content: center; }
-    .tech-name { font-size: 13.5px; font-weight: 600; color: #e2e8f0; }
-    .visual-card {
-      width: 380px;
-      height: 320px;
-      background: linear-gradient(135deg, rgba(30, 41, 59, 0.52) 0%, rgba(15, 23, 42, 0.75) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 20px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.15);
+    .center-content {
       display: flex;
       flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      padding: 26px;
-      gap: 14px;
+      gap: 44px;
+      z-index: 10;
+      my: auto;
+    }
+    .hero-block {
+      max-width: 920px;
+    }
+    h1.title {
+      font-size: 58px;
+      font-weight: 800;
+      line-height: 1.12;
+      letter-spacing: -1.4px;
+      color: #ffffff;
+      margin-bottom: 20px;
+    }
+    p.subtitle {
+      font-size: 22px;
+      font-weight: 400;
+      line-height: 1.5;
+      color: #94a3b8;
+    }
+    .stack-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+      padding: 28px;
+      background: linear-gradient(135deg, rgba(30, 41, 59, 0.5) 0%, rgba(15, 23, 42, 0.72) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.12);
     }
     .layer-card {
-      width: 88%;
-      height: 54px;
-      border-radius: 12px;
+      height: 76px;
+      border-radius: 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 18px;
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 0 24px;
+      background: rgba(15, 23, 42, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.09);
       position: relative;
     }
     .layer-card::before {
       content: '';
       position: absolute;
       left: 0;
-      top: 12%;
-      bottom: 12%;
-      width: 3px;
+      top: 16%;
+      bottom: 16%;
+      width: 4px;
       background: ${accent};
-      border-radius: 0 2px 2px 0;
+      border-radius: 0 3px 3px 0;
     }
-    .layer-title { display: flex; align-items: center; gap: 12px; }
-    .layer-label { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; font-weight: 600; color: #e2e8f0; }
-    .layer-dot { width: 8px; height: 8px; border-radius: 50%; background: ${accent}; box-shadow: 0 0 10px ${accent}; }
+    .layer-title { display: flex; align-items: center; gap: 16px; }
+    .layer-label { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 18px; font-weight: 600; color: #f1f5f9; }
+    .layer-dot { width: 9px; height: 9px; border-radius: 50%; background: ${accent}; box-shadow: 0 0 10px ${accent}; }
     .footer-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
       z-index: 10;
-      padding-top: 20px;
+      padding-top: 22px;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
-      font-size: 13.5px;
+      font-size: 15px;
       color: #94a3b8;
     }
     .footer-tag {
@@ -241,19 +210,16 @@ function renderUpworkCoverHtml(config: UpworkCoverConfig): string {
     </div>
   </div>
 
-  <div class="main-grid">
-    <div class="text-column">
+  <div class="center-content">
+    <div class="hero-block">
       <h1 class="title">${config.title}</h1>
       <p class="subtitle">${config.subtitle}</p>
-      <div class="tech-badges-row">${techBadgesHtml}</div>
     </div>
-    <div class="visual-column">
-      <div class="visual-card">${layersHtml}</div>
-    </div>
+    <div class="stack-grid">${layersHtml}</div>
   </div>
 
   <div class="footer-bar">
-    <span>Production-Ready Architecture &amp; Clean TypeScript Implementation</span>
+    <span>Production-Ready Architecture &amp; Clean TypeScript</span>
     <span class="footer-tag">Checkout · Subscriptions · Webhooks · DB Sync</span>
   </div>
 </body>
@@ -286,7 +252,7 @@ async function main() {
   try {
     for (const config of upworkCovers) {
       const page = await browser.newPage({
-        viewport: { width: 1200, height: 675 },
+        viewport: { width: 1200, height: 900 },
         deviceScaleFactor: 2,
       });
       await page.setContent(renderUpworkCoverHtml(config), { waitUntil: "load" });
@@ -296,7 +262,7 @@ async function main() {
 
       const jpgPath = path.join(outDir, `${config.slug}.jpg`);
       await sharp(tempPng).jpeg({ quality: 94 }).toFile(jpgPath);
-      console.log(`Generated Upwork Catalog cover: ${jpgPath}`);
+      console.log(`Generated Upwork 4:3 Catalog cover: ${jpgPath}`);
     }
   } finally {
     await browser.close();
