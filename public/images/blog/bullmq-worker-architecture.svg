@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" role="img" aria-labelledby="title desc">
+  <title id="title">Decoupled BullMQ Queue and Worker Architecture in Hono Commerce</title>
+  <desc id="desc">Producers in apps/api and packages/auth call typed publishers in @hono-commerce/queue, which validate payloads with Zod and enqueue jobs into Redis-backed BullMQ queues. Separate worker processes in apps/worker consume jobs with isolated Redis connections and write to PostgreSQL, S3, email transports, and Redis Pub/Sub.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111827"/>
+      <stop offset="1" stop-color="#090d16"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#71839d"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#34d399"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#60a5fa"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="620" rx="28" fill="url(#bg)"/>
+  <text x="40" y="52" fill="#f3f6fb" font-family="Arial, sans-serif" font-size="25" font-weight="700">Decoupled Queue &amp; Worker Architecture</text>
+  <text x="40" y="80" fill="#9aa9bc" font-family="Arial, sans-serif" font-size="15">Producers never import BullMQ directly. Typed publishers validate contracts and isolate Redis behind @hono-commerce/queue.</text>
+
+  <g font-family="Arial, sans-serif">
+    <!-- Column 1: Producers -->
+    <rect x="30" y="112" width="230" height="470" rx="18" fill="#0d1320" stroke="#253247"/>
+    <text x="50" y="144" fill="#93c5fd" font-size="12" font-weight="700" letter-spacing="1.2">1. PRODUCERS</text>
+
+    <rect x="46" y="166" width="198" height="82" rx="12" fill="#131c2e" stroke="#34445e"/>
+    <text x="62" y="194" fill="#eef3fa" font-size="15" font-weight="700">apps/api</text>
+    <text x="62" y="216" fill="#9aa9bc" font-size="12">Webhooks, Checkout, Chat</text>
+    <text x="62" y="234" fill="#60a5fa" font-size="11">Bull-Board (/admin/queues)</text>
+
+    <rect x="46" y="264" width="198" height="76" rx="12" fill="#131c2e" stroke="#34445e"/>
+    <text x="62" y="292" fill="#eef3fa" font-size="15" font-weight="700">packages/auth</text>
+    <text x="62" y="314" fill="#9aa9bc" font-size="12">Magic links &amp; verification</text>
+    <text x="62" y="330" fill="#9aa9bc" font-size="11">calls enqueueEmail()</text>
+
+    <rect x="46" y="356" width="198" height="76" rx="12" fill="#131c2e" stroke="#34445e"/>
+    <text x="62" y="384" fill="#eef3fa" font-size="15" font-weight="700">packages/notification</text>
+    <text x="62" y="406" fill="#9aa9bc" font-size="12">notifyTenant() / notifyUser()</text>
+    <text x="62" y="422" fill="#9aa9bc" font-size="11">calls enqueueNotificationFanout()</text>
+
+    <rect x="46" y="448" width="198" height="114" rx="12" fill="#131c2e" stroke="#34445e" stroke-dasharray="5 5"/>
+    <text x="62" y="476" fill="#fbbf24" font-size="12" font-weight="700">DECOUPLING INVARIANT</text>
+    <text x="62" y="498" fill="#cbd5e1" font-size="12">Apps never import bullmq</text>
+    <text x="62" y="516" fill="#cbd5e1" font-size="12">directly. Only typed</text>
+    <text x="62" y="534" fill="#cbd5e1" font-size="12">publishers cross the boundary.</text>
+
+    <!-- Arrows Col 1 -> Col 2 -->
+    <path d="M244 207h42" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrow-blue)"/>
+    <path d="M244 302h42" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrow-blue)"/>
+    <path d="M244 394h42" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+    <!-- Column 2: @hono-commerce/queue -->
+    <rect x="292" y="112" width="260" height="470" rx="18" fill="#0d1320" stroke="#253247"/>
+    <text x="312" y="144" fill="#93c5fd" font-size="12" font-weight="700" letter-spacing="1.2">2. @hono-commerce/queue</text>
+
+    <rect x="308" y="166" width="228" height="106" rx="12" fill="#131c2e" stroke="#3b82f6"/>
+    <text x="324" y="192" fill="#eef3fa" font-size="15" font-weight="700">Typed Publishers</text>
+    <text x="324" y="214" fill="#9aa9bc" font-size="12">enqueueStripeWebhook()</text>
+    <text x="324" y="232" fill="#9aa9bc" font-size="12">enqueueEmail() / enqueueChatDigest()</text>
+    <text x="324" y="250" fill="#9aa9bc" font-size="12">enqueueStorageCleanup()</text>
+
+    <rect x="308" y="288" width="228" height="102" rx="12" fill="#131c2e" stroke="#34445e"/>
+    <text x="324" y="314" fill="#eef3fa" font-size="15" font-weight="700">Zod Contracts (jobs/*)</text>
+    <text x="324" y="336" fill="#9aa9bc" font-size="12">Discriminated unions + .parse()</text>
+    <text x="324" y="354" fill="#9aa9bc" font-size="12">enforced at enqueue boundary</text>
+    <text x="324" y="372" fill="#34d399" font-size="11">Zero any / unknown types</text>
+
+    <rect x="308" y="406" width="228" height="156" rx="12" fill="#131c2e" stroke="#34445e"/>
+    <text x="324" y="432" fill="#eef3fa" font-size="15" font-weight="700">Redis Connection Factory</text>
+    <text x="324" y="456" fill="#93c5fd" font-size="12" font-weight="700">getRedisConnection()</text>
+    <text x="324" y="474" fill="#9aa9bc" font-size="12">Shared singleton for Queues</text>
+    <text x="324" y="502" fill="#34d399" font-size="12" font-weight="700">createRedisConnection()</text>
+    <text x="324" y="520" fill="#9aa9bc" font-size="12">Dedicated client per Worker</text>
+    <text x="324" y="542" fill="#fbbf24" font-size="11">maxRetriesPerRequest: null</text>
+
+    <!-- Arrows Col 2 -> Col 3 -->
+    <path d="M536 220h42" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-emerald)"/>
+    <path d="M536 484h42" stroke="#71839d" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- Column 3: Redis / BullMQ -->
+    <rect x="584" y="112" width="248" height="470" rx="18" fill="#171222" stroke="#4c1d95"/>
+    <text x="604" y="144" fill="#c4b5fd" font-size="12" font-weight="700" letter-spacing="1.2">3. REDIS + BULLMQ</text>
+
+    <rect x="600" y="166" width="216" height="58" rx="10" fill="#1f1830" stroke="#6d28d9"/>
+    <text x="616" y="191" fill="#eef3fa" font-size="14" font-weight="700">stripe-webhooks</text>
+    <text x="616" y="211" fill="#c4b5fd" font-size="11">jobId = event.id · 3 attempts</text>
+
+    <rect x="600" y="236" width="216" height="58" rx="10" fill="#1f1830" stroke="#6d28d9"/>
+    <text x="616" y="261" fill="#eef3fa" font-size="14" font-weight="700">emails</text>
+    <text x="616" y="281" fill="#c4b5fd" font-size="11">exp backoff 2s · keep failed 7d</text>
+
+    <rect x="600" y="306" width="216" height="58" rx="10" fill="#1f1830" stroke="#6d28d9"/>
+    <text x="616" y="331" fill="#eef3fa" font-size="14" font-weight="700">notifications</text>
+    <text x="616" y="351" fill="#c4b5fd" font-size="11">tenant &amp; system fan-out</text>
+
+    <rect x="600" y="376" width="216" height="58" rx="10" fill="#1f1830" stroke="#6d28d9"/>
+    <text x="616" y="401" fill="#eef3fa" font-size="14" font-weight="700">storage-cleanup</text>
+    <text x="616" y="421" fill="#c4b5fd" font-size="11">5 attempts · exp backoff 5s</text>
+
+    <rect x="600" y="446" width="216" height="58" rx="10" fill="#1f1830" stroke="#6d28d9"/>
+    <text x="616" y="471" fill="#eef3fa" font-size="14" font-weight="700">chat-digest</text>
+    <text x="616" y="491" fill="#c4b5fd" font-size="11">5m delay · thread:user key</text>
+
+    <rect x="600" y="516" width="216" height="46" rx="10" fill="#131c2e" stroke="#34445e"/>
+    <text x="616" y="544" fill="#34d399" font-size="12" font-weight="700">Pub/Sub: hc:realtime:events</text>
+
+    <!-- Arrows Col 3 -> Col 4 -->
+    <path d="M816 195h48" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-emerald)"/>
+    <path d="M816 265h48" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-emerald)"/>
+    <path d="M816 335h48" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-emerald)"/>
+    <path d="M816 405h48" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-emerald)"/>
+    <path d="M816 475h48" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-emerald)"/>
+
+    <!-- Column 4: apps/worker -->
+    <rect x="870" y="112" width="300" height="470" rx="18" fill="#0d1320" stroke="#065f46"/>
+    <text x="890" y="144" fill="#34d399" font-size="12" font-weight="700" letter-spacing="1.2">4. apps/worker (CONSUMERS)</text>
+
+    <rect x="886" y="166" width="268" height="58" rx="10" fill="#131c2e" stroke="#10b981"/>
+    <text x="902" y="191" fill="#eef3fa" font-size="14" font-weight="700">StripeWebhookConsumer</text>
+    <text x="902" y="211" fill="#9aa9bc" font-size="11">concurrency: 5 · guarded SQL updates</text>
+
+    <rect x="886" y="236" width="268" height="58" rx="10" fill="#131c2e" stroke="#10b981"/>
+    <text x="902" y="261" fill="#eef3fa" font-size="14" font-weight="700">EmailWorker</text>
+    <text x="902" y="281" fill="#9aa9bc" font-size="11">React Email render + SMTP/Resend</text>
+
+    <rect x="886" y="306" width="268" height="58" rx="10" fill="#131c2e" stroke="#10b981"/>
+    <text x="902" y="331" fill="#eef3fa" font-size="14" font-weight="700">NotificationWorker</text>
+    <text x="902" y="351" fill="#9aa9bc" font-size="11">onConflictDoNothing() + Pub/Sub</text>
+
+    <rect x="886" y="376" width="268" height="58" rx="10" fill="#131c2e" stroke="#10b981"/>
+    <text x="902" y="401" fill="#eef3fa" font-size="14" font-weight="700">StorageCleanupWorker</text>
+    <text x="902" y="421" fill="#9aa9bc" font-size="11">5m expiry sweep + S3 DeleteObject</text>
+
+    <rect x="886" y="446" width="268" height="58" rx="10" fill="#131c2e" stroke="#10b981"/>
+    <text x="902" y="471" fill="#eef3fa" font-size="14" font-weight="700">ChatDigestWorker</text>
+    <text x="902" y="491" fill="#9aa9bc" font-size="11">Re-checks lastReadAt &amp; mutedUntil</text>
+
+    <rect x="886" y="516" width="268" height="46" rx="10" fill="#131c2e" stroke="#34445e"/>
+    <text x="902" y="544" fill="#fbbf24" font-size="12" font-weight="700">SIGINT/SIGTERM → Promise.all(close)</text>
+  </g>
+</svg>

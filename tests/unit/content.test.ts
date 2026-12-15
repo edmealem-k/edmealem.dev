@@ -78,7 +78,7 @@ describe("Blog Content System", () => {
     const post = getPostBySlug("reliable-background-jobs-nodejs");
     expect(post).not.toBeNull();
     expect(post?.title).toBe(
-      "Reliable Background Jobs in Node.js: Retries and Idempotency"
+      "Reliable Background Jobs in Node.js with BullMQ: Architecture, Retries, and Idempotency"
     );
     expect(post?.tags).toContain("BullMQ");
   });

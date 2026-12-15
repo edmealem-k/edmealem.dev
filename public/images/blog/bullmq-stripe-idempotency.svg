@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" role="img" aria-labelledby="title desc">
+  <title id="title">Stripe Webhook Fast Ingestion and Guarded Idempotency</title>
+  <desc id="desc">Stripe sends a webhook to Hono API, which verifies the signature, enqueues to BullMQ with jobId equal to event.id, and responds 200 OK in under 20ms. The worker then runs a guarded SQL update with WHERE status = pending_payment RETURNING before triggering post-commit notifications and emails.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111827"/>
+      <stop offset="1" stop-color="#090d16"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#71839d"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#34d399"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#fbbf24"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="500" rx="28" fill="url(#bg)"/>
+  <text x="40" y="52" fill="#f3f6fb" font-family="Arial, sans-serif" font-size="25" font-weight="700">Fast Webhook Ingest &amp; Guarded DB Idempotency</text>
+  <text x="40" y="80" fill="#9aa9bc" font-family="Arial, sans-serif" font-size="15">Acknowledge Stripe in &lt;20ms; enforce business-level exactly-once transitions inside PostgreSQL.</text>
+
+  <g font-family="Arial, sans-serif">
+    <!-- Step 1: Stripe -->
+    <rect x="30" y="130" width="180" height="150" rx="16" fill="#131c2e" stroke="#6366f1"/>
+    <text x="48" y="160" fill="#a5b4fc" font-size="12" font-weight="700" letter-spacing="1">1. WEBHOOK</text>
+    <text x="48" y="190" fill="#eef3fa" font-size="17" font-weight="700">Stripe Event</text>
+    <text x="48" y="216" fill="#9aa9bc" font-size="12">evt_123...</text>
+    <text x="48" y="236" fill="#9aa9bc" font-size="12">Signed raw body</text>
+    <text x="48" y="260" fill="#fbbf24" font-size="11">May redeliver on timeout</text>
+
+    <path d="M210 205h36" stroke="#71839d" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- Step 2: Hono API -->
+    <rect x="252" y="130" width="230" height="150" rx="16" fill="#131c2e" stroke="#3b82f6"/>
+    <text x="270" y="160" fill="#93c5fd" font-size="12" font-weight="700" letter-spacing="1">2. HONO API (&lt;20ms)</text>
+    <text x="270" y="190" fill="#eef3fa" font-size="17" font-weight="700">Verify &amp; Enqueue</text>
+    <text x="270" y="216" fill="#9aa9bc" font-size="12">constructEventAsync(rawBody)</text>
+    <text x="270" y="236" fill="#9aa9bc" font-size="12">enqueueStripeWebhook(jobId=evt)</text>
+    <text x="270" y="260" fill="#34d399" font-size="11">Returns 200 OK (or 500 on Redis err)</text>
+
+    <path d="M482 205h36" stroke="#71839d" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- Step 3: BullMQ Queue -->
+    <rect x="524" y="130" width="200" height="150" rx="16" fill="#1f1830" stroke="#8b5cf6"/>
+    <text x="542" y="160" fill="#c4b5fd" font-size="12" font-weight="700" letter-spacing="1">3. BULLMQ</text>
+    <text x="542" y="190" fill="#eef3fa" font-size="17" font-weight="700">stripe-webhooks</text>
+    <text x="542" y="216" fill="#cbd5e1" font-size="12">Dedupe by jobId = eventId</text>
+    <text x="542" y="236" fill="#cbd5e1" font-size="12">while job is in Redis</text>
+    <text x="542" y="260" fill="#c4b5fd" font-size="11">3 attempts · exp backoff 2s</text>
+
+    <path d="M724 205h36" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-green)"/>
+
+    <!-- Step 4: Guarded DB Update -->
+    <rect x="766" y="114" width="404" height="182" rx="16" fill="#0f1b24" stroke="#10b981"/>
+    <text x="786" y="144" fill="#34d399" font-size="12" font-weight="700" letter-spacing="1">4. WORKER: GUARDED ATOMIC TRANSITION</text>
+    <text x="786" y="174" fill="#eef3fa" font-size="16" font-weight="700">UPDATE orders SET status = 'paid'</text>
+    <text x="786" y="198" fill="#93c5fd" font-size="13">WHERE stripe_session_id = $1</text>
+    <text x="786" y="218" fill="#93c5fd" font-size="13">  AND status = 'pending_payment'</text>
+    <text x="786" y="238" fill="#34d399" font-size="13">RETURNING id, tenant_id, cart_id, order_number</text>
+    <text x="786" y="270" fill="#9aa9bc" font-size="12">Atomic row lock in PostgreSQL — only 1 worker can win</text>
+
+    <!-- Branching from Step 4 -->
+    <path d="M880 296v46" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow-amber)"/>
+    <path d="M1060 296v46" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-green)"/>
+
+    <!-- Branch A: 0 rows returned -->
+    <rect x="766" y="348" width="210" height="114" rx="14" fill="#1c1917" stroke="#f59e0b"/>
+    <text x="784" y="376" fill="#fbbf24" font-size="12" font-weight="700">0 ROWS RETURNED</text>
+    <text x="784" y="400" fill="#eef3fa" font-size="15" font-weight="700">Safe No-Op</text>
+    <text x="784" y="422" fill="#d6d3d1" font-size="12">Already paid or cancelled.</text>
+    <text x="784" y="440" fill="#d6d3d1" font-size="12">No duplicate email/notify.</text>
+
+    <!-- Branch B: 1 row returned -->
+    <rect x="992" y="348" width="178" height="114" rx="14" fill="#0d211c" stroke="#10b981"/>
+    <text x="1010" y="376" fill="#34d399" font-size="12" font-weight="700">1 ROW RETURNED</text>
+    <text x="1010" y="400" fill="#eef3fa" font-size="15" font-weight="700">Post-Commit</text>
+    <text x="1010" y="422" fill="#cbd5e1" font-size="12">Clear cart items</text>
+    <text x="1010" y="440" fill="#cbd5e1" font-size="12">notifyTenant + enqueueEmail</text>
+
+    <!-- Bottom note box -->
+    <rect x="30" y="348" width="694" height="114" rx="14" fill="#131c2e" stroke="#34445e"/>
+    <text x="50" y="378" fill="#93c5fd" font-size="13" font-weight="700">WHY BOTH QUEUE jobId AND GUARDED SQL?</text>
+    <text x="50" y="404" fill="#cbd5e1" font-size="13">1. BullMQ jobId = event.id prevents duplicate queue jobs while the job record remains in Redis.</text>
+    <text x="50" y="426" fill="#cbd5e1" font-size="13">2. After removeOnComplete prunes old jobs (24h / 1000 count), Stripe retries or concurrent races still</text>
+    <text x="50" y="446" fill="#cbd5e1" font-size="13">   hit PostgreSQL's atomic WHERE status = 'pending_payment' guard and become harmless no-ops.</text>
+  </g>
+</svg>

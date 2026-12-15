@@ -1,141 +1,983 @@
 ---
-title: "Reliable Background Jobs in Node.js: Retries and Idempotency"
+title: "Reliable Background Jobs in Node.js with BullMQ: Architecture, Retries, and Idempotency"
 slug: "reliable-background-jobs-nodejs"
-description: "Why retrying a queue job isn't enough, and how to design safer background processing around durable state and idempotent effects."
+description: "A production-grade blueprint for building reliable BullMQ and Redis background workers in Node.js and TypeScript—covering package boundaries, connection topology, Zod job contracts, guarded database idempotency, delayed debouncing, graceful shutdown, Bull-Board observability, and interview internals."
 date: "2026-11-09"
-updatedAt: null
+updatedAt: "2026-12-15"
 author: "edmealem"
-tags: ["Node.js", "TypeScript", "BullMQ", "Reliability"]
-featured: false
+tags: ["Node.js", "TypeScript", "BullMQ", "Redis", "Architecture"]
+featured: true
 published: true
 coverImage: "/images/blog/background-jobs-placeholder.webp"
 coverImageAlt: "Illustrative background-job processing diagram"
 ---
 
-Background jobs make web applications easier to scale and maintain. Instead of keeping an HTTP request open while sending emails, generating reports, or processing uploaded files, an API can enqueue work and return a response sooner.
+Background jobs keep HTTP handlers fast and systems resilient. Instead of holding a request open while calling an email provider, deleting S3 objects, or reconciling a Stripe checkout session, the API validates the intent, writes durable state, enqueues a job, and returns a response in milliseconds.
 
-But putting work in a queue doesn't automatically make the work reliable.
+Putting work in a queue, however, does not make it reliable.
 
-A job can fail halfway through. A worker can restart after a side effect succeeds but before the queue records completion. A network request can time out even though the remote service processed it. When the job retries, the same work may happen twice.
+A worker can crash *after* charging or updating a downstream service but *before* acknowledging the job in Redis. A webhook provider like Stripe can redeliver the same event three times during a network hiccup. Two workers can wake up on a retry and race on the same row. An unclosed Redis connection during a deploy can leave active jobs locked until they stall.
 
-This article explores the questions I use to reason about those failures in Node.js and TypeScript applications.
+This guide is a complete architectural and implementation reference based on [Hono Commerce](https://github.com/edmealem-k/hono-commerce), a multi-tenant TypeScript commerce monorepo. While `apps/worker` in Hono Commerce runs on Bun (`bun run src/index.ts`), the entire BullMQ, `ioredis`, Zod, and PostgreSQL worker architecture is standard Node.js/TypeScript and runs identically on Node.js 20+.
 
-## The gap between execution and completion
+> **Scope note:** This article focuses on the **queue and worker architecture**—package decoupling, Redis connection topology, typed contracts, idempotent consumers, delayed jobs, periodic sweeps, graceful shutdown, observability, and testing. Dedicated deep-dives on React Email templating and multi-channel notification delivery are covered separately.
 
-Imagine a worker responsible for emailing a receipt:
+---
 
-1. The job starts.
-2. The email service accepts the message.
-3. The worker crashes before acknowledging completion.
-4. The queue retries the job.
+## 1. The mental model: why "at-least-once" is the real contract
 
-From the queue's point of view, the job didn't finish. From the email provider's point of view, the message may already have been sent.
+In distributed systems, you almost never get true "exactly-once" delivery from a message queue alone. What BullMQ (backed by Redis) gives you is **at-least-once delivery**:
 
-That is why a retry policy alone cannot guarantee exactly-once business effects.
+1. A producer pushes a job payload into a Redis list or sorted set.
+2. A worker pops the job and acquires a **lock** in Redis for a bounded duration.
+3. If the worker finishes and returns without throwing, BullMQ moves the job to `completed`.
+4. If the worker throws, BullMQ schedules a retry according to the backoff policy.
+5. If the worker crashes, gets `SIGKILL`ed, or blocks the event loop long enough to miss lock renewal, BullMQ's stalled-job check re-queues the job so another worker picks it up.
 
-## Start with durable state
+Because step 5 (and provider retries like Stripe webhooks) can happen *after* a side effect has already executed, **reliability is a joint contract between the queue, the database, and the worker**:
 
-Before choosing a queue library, identify what must survive a process restart.
+- **The queue** guarantees durable scheduling, retries, backoff, and visibility.
+- **The database** enforces atomic state transitions and uniqueness constraints.
+- **The worker** executes idempotent handlers and shuts down cleanly without dropping in-flight locks.
 
-For a notification workflow, that might include the notification record, its intended recipient, a delivery status, attempt count, and a stable operation identifier.
+---
 
-```ts
-type NotificationStatus = "pending" | "sending" | "sent" | "failed";
+## 2. Monorepo architecture and the decoupling invariant
 
-type NotificationRecord = {
-  id: string;
-  recipientId: string;
-  status: NotificationStatus;
-  attempts: number;
-};
+A common mistake in Node.js apps is importing `bullmq` and instantiating `new Queue(...)` directly inside HTTP route handlers. That couples your API to BullMQ's options, scatters queue names as magic strings, and makes testing or swapping the queue transport painful.
+
+Hono Commerce separates queue contracts from queue consumers into two distinct workspace boundaries:
+
+| Boundary | Location | Responsibility |
+|---|---|---|
+| **Queue package** | `packages/queue` (`@hono-commerce/queue`) | Redis connection factories, `QueueName` registry, Zod job schemas, lazy `Queue` singletons, typed `publishers/*`, and Redis Pub/Sub helpers |
+| **Worker app** | `apps/worker` | Standalone process hosting BullMQ `Worker` consumers, periodic sweeps, S3/email transports, and `SIGINT`/`SIGTERM` shutdown |
+| **Producers** | `apps/api`, `packages/auth`, `packages/notification` | Never import `bullmq`. Call typed publisher functions (e.g. `enqueueStripeWebhook`, `enqueueEmail`) |
+
+![Decoupled BullMQ Queue and Worker Architecture in Hono Commerce](/images/blog/bullmq-worker-architecture.svg)
+
+*Figure 1: Producers only interact with typed publishers in `@hono-commerce/queue`. BullMQ `Queue` instances and `Worker` consumers are isolated behind explicit package boundaries.*
+
+### Package exports for clean domain imports
+
+`packages/queue/package.json` exposes subpath exports so consumers can import a specific job schema or publisher without pulling in unrelated domains:
+
+```json
+{
+  "name": "@hono-commerce/queue",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./jobs/*": "./src/jobs/*.ts",
+    "./publishers/*": "./src/publishers/*.ts",
+    "./realtime/*": "./src/realtime/*.ts"
+  },
+  "dependencies": {
+    "@hono-commerce/env": "workspace:*",
+    "@hono-commerce/types": "workspace:*",
+    "bullmq": "catalog:",
+    "ioredis": "catalog:",
+    "zod": "catalog:"
+  }
+}
 ```
 
-These types are only illustrative. A production model would also need operational fields, timestamps, constraints, and possibly external provider identifiers.
+### Type-safe worker environment validation
 
-## Idempotency is a business-level property
-
-Idempotency means applying the same logical operation more than once should not produce an incorrect additional effect.
-
-For a payment, that might mean preventing a second charge. For inventory, it might mean preventing the same order from decrementing stock twice. For an email, duplicates may still be possible unless the delivery provider supports an idempotency mechanism or the application has a reliable coordination strategy.
-
-A typical design uses a **stable key** for the logical operation:
+Before any worker boots, environment variables are validated at startup using `@t3-oss/env-core` and Zod in `packages/env/src/worker.ts`. If `DATABASE_URL`, `REDIS_URL`, or S3 credentials are missing or malformed, the worker fails fast on boot instead of crashing mid-job:
 
 ```ts
-const idempotencyKey = `receipt:${orderId}`;
+import "dotenv/config";
+import { createEnv } from "@t3-oss/env-core";
+import { z } from "zod";
+
+export const env = createEnv({
+  server: {
+    DATABASE_URL: z.string().min(1),
+    REDIS_URL: z.string().min(1).default("redis://localhost:56379"),
+    STRIPE_SECRET_KEY: z.string().optional(),
+    RESEND_API_KEY: z.string().optional(),
+    EMAIL_TRANSPORT: z
+      .enum(["auto", "smtp", "resend", "console"])
+      .default("auto"),
+    EMAIL_FROM: z.string().default("Hono Commerce <noreply@hono-commerce.com>"),
+    NODE_ENV: z
+      .enum(["development", "production", "test"])
+      .default("development"),
+    AWS_REGION: z.string().default("us-east-1"),
+    AWS_ACCESS_KEY_ID: z.string().min(1).optional(),
+    AWS_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+    AWS_S3_BUCKET_NAME: z.string().min(1),
+    AWS_S3_ENDPOINT: z.string().optional(),
+    AWS_S3_FORCE_PATH_STYLE: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+    DASHBOARD_URL: z.url().default("http://localtest.me:3102"),
+    STOREFRONT_URL: z.url().default("http://localtest.me:3101"),
+  },
+  runtimeEnv: process.env,
+  skipValidation: !!process.env.SKIP_ENV_VALIDATION,
+  emptyStringAsUndefined: true,
+});
 ```
 
-A uniqueness constraint can prevent duplicate logical operation records. However, merely checking "has this been done?" and then performing a side effect is not atomic. Two workers can both pass that check concurrently.
+---
 
-For database effects, use constraints and transactions. For external services, prefer provider-supported idempotency keys where available, and design for ambiguous outcomes.
+## 3. Redis connection topology: Queue vs Worker
 
-## Retries should be deliberate
+One of the most common production bugs (and a classic BullMQ interview question) is sharing a single `ioredis` connection between a `Queue` (producer) and multiple `Worker` instances (consumers).
 
-Not every error deserves the same response.
+In Redis, a BullMQ `Worker` uses **blocking commands** (such as `BZPOPMIN` / `BRPOPLPUSH` / Lua-backed `XREAD` patterns) to wait for new jobs without polling. When a Redis connection is blocked waiting for a job, **no other command can run on that connection** until it unblocks. If your API's `Queue` or another `Worker` shares that connection, enqueues and heartbeats stall behind blocking reads.
 
-- A transient network failure may be worth retrying.
-- A rate limit may require waiting longer.
-- Invalid input usually needs correction rather than repeated attempts.
-- An authorization failure may be permanent or may indicate stale credentials.
+Hono Commerce solves this explicitly in `packages/queue/src/connection.ts` with two separate functions:
 
-An exponential backoff policy spaces retries to reduce repeated pressure on unhealthy dependencies.
+```ts
+import { Redis, type RedisOptions } from "ioredis";
 
-BullMQ supports retry attempts and backoff policies. A minimal example looks like this:
+let redisClient: Redis | null = null;
+
+export function getRedisConnection(
+  redisUrl?: string,
+  options?: RedisOptions,
+): Redis {
+  if (redisClient) {
+    return redisClient;
+  }
+
+  const url = redisUrl || process.env.REDIS_URL || "redis://localhost:56379";
+  redisClient = new Redis(url, {
+    maxRetriesPerRequest: null,
+    enableReadyCheck: false,
+    lazyConnect: true,
+    ...options,
+  });
+
+  return redisClient;
+}
+
+export function createRedisConnection(
+  redisUrl?: string,
+  options?: RedisOptions,
+): Redis {
+  const url = redisUrl || process.env.REDIS_URL || "redis://localhost:56379";
+  return new Redis(url, {
+    maxRetriesPerRequest: null,
+    enableReadyCheck: false,
+    lazyConnect: true,
+    ...options,
+  });
+}
+```
+
+Why each option matters:
+
+- **`getRedisConnection()` (Singleton for Producers):** `Queue` instances only send fast, non-blocking commands (`EVALSHA` to add/inspect jobs). Sharing one singleton prevents exhausting Redis `maxclients` in the API server.
+- **`createRedisConnection()` (Fresh connection per Worker):** Every `Worker` (and `QueueEvents` listener) gets its own dedicated connection so blocking reads never starve other queues or publishers.
+- **`maxRetriesPerRequest: null`:** Mandatory for BullMQ. By default, `ioredis` throws `MaxRetriesPerRequestError` after 20 failed retries during a Redis blip. BullMQ workers need blocking commands to wait indefinitely for Redis to reconnect rather than crashing the worker loop.
+- **`enableReadyCheck: false`:** Prevents `ioredis` from blocking on `INFO` ready checks on certain managed Redis proxies or cluster setups before issuing commands.
+- **`lazyConnect: true`:** Ensures importing `@hono-commerce/queue` (for types, unit tests, or build-time static analysis) does not open a TCP socket to Redis until a queue or worker actually executes a command.
+
+---
+
+## 4. Queue registry, retry policies, and retention
+
+All queue names are centralized in `packages/queue/src/types.ts` as a `const` object so producers, workers, and Bull-Board never drift on string literals:
+
+```ts
+export const QueueName = {
+  EMAILS: "emails",
+  STRIPE_WEBHOOKS: "stripe-webhooks",
+  TENANT_WEBHOOKS: "tenant-webhooks",
+  ORDERS: "orders",
+  NOTIFICATIONS: "notifications",
+  STORAGE_CLEANUP: "storage-cleanup",
+  CHAT_DIGEST: "chat-digest",
+} as const;
+
+export type QueueNameType = (typeof QueueName)[keyof typeof QueueName];
+```
+
+Each queue is lazily instantiated in `packages/queue/src/queues.ts` with explicit `defaultJobOptions` tuned for its failure mode:
 
 ```ts
 import { Queue } from "bullmq";
 
-const queue = new Queue("notifications", {
-  connection: { host: "localhost", port: 6379 },
-});
+import { getRedisConnection } from "./connection";
+import {
+  type ChatDigestJobData,
+  type EmailJobData,
+  type NotificationJobData,
+  type StorageCleanupJobData,
+  type StripeWebhookJobData,
+  QueueName,
+} from "./types";
 
-await queue.add(
-  "send-receipt",
-  { orderId: "order_123" },
-  {
-    jobId: "receipt-order_123",
-    attempts: 5,
-    backoff: { type: "exponential", delay: 1000 },
-  },
-);
+let chatDigestQueue: Queue<ChatDigestJobData> | null = null;
+let emailQueue: Queue<EmailJobData> | null = null;
+let notificationQueue: Queue<NotificationJobData> | null = null;
+let storageCleanupQueue: Queue<StorageCleanupJobData> | null = null;
+let stripeWebhookQueue: Queue<StripeWebhookJobData> | null = null;
+
+export function getEmailQueue(): Queue<EmailJobData> {
+  if (emailQueue) {
+    return emailQueue;
+  }
+
+  emailQueue = new Queue<EmailJobData>(QueueName.EMAILS, {
+    connection: getRedisConnection(),
+    defaultJobOptions: {
+      attempts: 3,
+      backoff: {
+        type: "exponential",
+        delay: 2000,
+      },
+      removeOnComplete: {
+        age: 86400, // keep for 24 hours
+        count: 1000,
+      },
+      removeOnFail: {
+        age: 604800, // keep for 7 days
+      },
+    },
+  });
+
+  return emailQueue;
+}
+
+export function getStorageCleanupQueue(): Queue<StorageCleanupJobData> {
+  if (storageCleanupQueue) {
+    return storageCleanupQueue;
+  }
+
+  storageCleanupQueue = new Queue<StorageCleanupJobData>(
+    QueueName.STORAGE_CLEANUP,
+    {
+      connection: getRedisConnection(),
+      defaultJobOptions: {
+        attempts: 5,
+        backoff: { type: "exponential", delay: 5000 },
+        removeOnComplete: { age: 86400, count: 1000 },
+        removeOnFail: { age: 604800 },
+      },
+    },
+  );
+
+  return storageCleanupQueue;
+}
 ```
 
-This example demonstrates a queue configuration, **not** a complete reliable email delivery system. A unique job ID helps with some duplicate enqueues while the job exists, but is not permanent business-level deduplication after jobs are removed. Side-effect idempotency still belongs in the application design.
+### Why these defaults matter
 
-## Worker crashes are normal failure scenarios
+- **Exponential backoff (`delay * 2^(attempt - 1)`):** For `emails` (`delay: 2000`, `attempts: 3`), retries fire at +2s and +4s. For `storage-cleanup` (`delay: 5000`, `attempts: 5`), retries space out over ~75 seconds (+5s, +10s, +20s, +40s) to ride out S3 rate limits or transient network blips without hammering the dependency.
+- **Bounded `removeOnComplete`:** Keeping completed jobs forever leaks Redis RAM. Setting `{ age: 86400, count: 1000 }` keeps the last 24 hours (capped at 1,000 jobs) for debugging while automatically trimming Redis memory.
+- **Long `removeOnFail` (`age: 604800` = 7 days):** BullMQ does not have a separate "DLQ" queue by default—exhausted jobs stay in the queue's `failed` set. Retaining failed jobs for 7 days lets operators inspect stack traces and replay jobs from Bull-Board without losing evidence.
+- **Note on `removeOnComplete: true` for `chat-digest`:** `getChatDigestQueue()` uses `removeOnComplete: true` because its `jobId` (`chat-digest:${threadId}:${recipientUserId}`) acts as a **debounce key**—once a digest finishes, the next unread message in that thread should be able to schedule a fresh delayed job immediately without colliding with a retained completed job.
 
-A worker may stop at any point. It might finish a database update but fail before telling the queue, or it might lose a connection while an external API continues processing the request.
+---
 
-A good test plan includes forced process interruption at critical points:
+## 5. Typed job contracts and validated publishers
 
-1. Before a side effect starts.
-2. After the side effect succeeds but before completion is recorded.
-3. During a transient external-service failure.
-4. While two workers compete to process related work.
+In a multi-app codebase, untyped `queue.add("send-email", payload as any)` calls are a major source of runtime poison pills (jobs that fail deserialization on every retry).
 
-Each test should assert the correct **business outcome**, not just whether the worker function returned without throwing.
+Hono Commerce enforces **runtime Zod validation at the enqueue boundary** and **zero `any` / `unknown` types** using discriminated unions in `packages/queue/src/jobs/*`.
 
-## Observability helps explain failures
+### Example 1: Discriminated union for Stripe webhook jobs
 
-For background work, I'd want to see at least the number of waiting jobs, failed jobs, retry attempts, oldest waiting-job age, and recent worker errors.
+`packages/queue/src/jobs/stripe-webhook.ts` models the exact fields the worker needs while using `.passthrough()` so Stripe can add new fields to webhook payloads without breaking validation:
 
-A queue dashboard can help inspect individual jobs. Structured logs and traces can connect an API request to the background work it schedules. Metrics and alerts make stuck processing visible before it becomes a customer complaint.
+```ts
+import { z } from "zod";
 
-Observability doesn't replace tests or transactional design, but it makes failures much easier to diagnose.
+export const StripeSessionPayloadSchema = z
+  .object({
+    id: z.string().min(1),
+    object: z.literal("checkout.session"),
+    payment_intent: z.string().nullish(),
+    metadata: z.record(z.string(), z.string()).nullish(),
+    total_details: z.object({ amount_tax: z.number().int() }).nullish(),
+  })
+  .passthrough();
 
-## A practical approach
+export const StripeAccountPayloadSchema = z
+  .object({
+    id: z.string().min(1),
+    object: z.literal("account"),
+    charges_enabled: z.boolean().nullish(),
+    payouts_enabled: z.boolean().nullish(),
+    details_submitted: z.boolean().nullish(),
+  })
+  .passthrough();
 
-When I design an asynchronous workflow, I start by asking:
+export const StripeChargePayloadSchema = z
+  .object({
+    id: z.string().min(1),
+    object: z.literal("charge"),
+    payment_intent: z.string().min(1).nullish(),
+    amount: z.number().int(),
+    amount_refunded: z.number().int(),
+    refunded: z.boolean(),
+  })
+  .passthrough();
 
-- What is the logical operation and its stable identifier?
-- Which data changes must be atomic?
-- Which side effects can be repeated safely?
-- What happens if the worker stops after any step?
-- How do we detect and recover work that never finishes?
+export const StripeDisputePayloadSchema = z
+  .object({
+    id: z.string().min(1),
+    object: z.literal("dispute"),
+    charge: z.string().min(1).nullish(),
+    payment_intent: z.string().min(1).nullish(),
+    amount: z.number().int(),
+    currency: z.string().min(1),
+    reason: z.string().min(1),
+    status: z.string().min(1),
+  })
+  .passthrough();
 
-A queue can deliver work, but the application still owns the meaning of success and failure.
+export const StripeWebhookJobSchema = z.object({
+  /** Stripe event id — the BullMQ jobId (dedupe across Stripe retries). */
+  eventId: z.string().min(1),
+  /** e.g. "checkout.session.completed" */
+  type: z.string().min(1),
+  payload: z.discriminatedUnion("object", [
+    StripeSessionPayloadSchema,
+    StripeAccountPayloadSchema,
+    StripeChargePayloadSchema,
+    StripeDisputePayloadSchema,
+  ]),
+});
 
-## Final thoughts
+export type StripeSessionPayload = z.infer<typeof StripeSessionPayloadSchema>;
+export type StripeAccountPayload = z.infer<typeof StripeAccountPayloadSchema>;
+export type StripeChargePayload = z.infer<typeof StripeChargePayloadSchema>;
+export type StripeDisputePayload = z.infer<typeof StripeDisputePayloadSchema>;
+export type StripeWebhookJobData = z.infer<typeof StripeWebhookJobSchema>;
+```
 
-Reliable jobs require a combination of durable state, sensible retry policies, idempotent business effects, and operational visibility.
+### Example 2: Typed publishers with deterministic `jobId`s
 
-The goal isn't to pretend that failures won't occur. It's to make the system behave predictably when they do.
+Each publisher in `packages/queue/src/publishers/*` parses the payload with Zod *before* touching Redis, ensuring invalid jobs fail synchronously at the caller instead of poisoning the queue:
+
+```ts
+// packages/queue/src/publishers/stripe-webhook.ts
+import { getStripeWebhookQueue } from "../queues";
+import { type StripeWebhookJobData, StripeWebhookJobSchema } from "../types";
+
+/** Enqueue a signature-verified Stripe event; jobId = event.id so Stripe's
+ * redeliveries and our retries dedupe at the queue level. */
+export async function enqueueStripeWebhook(
+  data: StripeWebhookJobData,
+): Promise<{ success: boolean; jobId: string }> {
+  StripeWebhookJobSchema.parse(data);
+  const job = await getStripeWebhookQueue().add(data.type, data, {
+    jobId: data.eventId,
+  });
+
+  return { success: true, jobId: String(job.id) };
+}
+```
+
+And for email jobs (`packages/queue/src/publishers/email.ts`), a generic parameter `T extends EmailTemplate` ties the template name to its exact `props` shape at compile time:
+
+```ts
+import { getEmailQueue } from "../queues";
+import {
+  type EmailJobData,
+  type EmailTemplate,
+  EmailJobSchema,
+  type EnqueueEmailOptions,
+} from "../types";
+
+export async function enqueueEmail<T extends EmailTemplate>(
+  data: EmailJobData<T>,
+  options?: EnqueueEmailOptions,
+): Promise<{ success: boolean; jobId: string }> {
+  EmailJobSchema.parse(data);
+  const queue = getEmailQueue();
+
+  const jobId = options?.jobId || data.idempotencyKey || undefined;
+
+  const job = await queue.add(data.template, data, {
+    jobId,
+    delay: options?.delay,
+    priority: options?.priority,
+  });
+
+  return {
+    success: true,
+    jobId: String(job.id),
+  };
+}
+```
+
+> **BullMQ `jobId` gotcha:** BullMQ treats `:` as a Redis key separator and forbids colons in custom `jobId` strings in strict configurations. In `apps/worker/src/consumers/stripe-webhook.ts`, deterministic job IDs are dash-joined (e.g. `` `order-confirmation-${row.id}` `` and `` `order-refunded-${eventId}` ``) rather than colon-joined.
+
+---
+
+## 6. Pattern 1: Fast webhook ingestion + guarded database idempotency
+
+Webhook receivers must respond quickly (Stripe expects a `2xx` within seconds, and our target is `<20ms`). Never run database transactions, inventory updates, or email rendering inside the webhook HTTP handler.
+
+![Stripe Webhook Fast Ingestion and Guarded Idempotency](/images/blog/bullmq-stripe-idempotency.svg)
+
+*Figure 2: The HTTP handler verifies the signature and enqueues the raw event in milliseconds. The worker enforces business-level idempotency via guarded PostgreSQL updates.*
+
+### Step 1: The API receiver (`apps/api/src/modules/webhooks/handlers/receive-stripe-webhook.ts`)
+
+Notice two critical reliability details here:
+1. It reads `await c.req.raw.text()` *before* any JSON parsing so Stripe's HMAC signature check runs on the exact raw bytes.
+2. If `enqueueStripeWebhook(...)` throws (for example, Redis is temporarily unreachable), the handler returns `500` so **Stripe retries the webhook later** instead of silently dropping the event with a `200 OK`.
+
+```ts
+export const receiveStripeWebhookHandler = factory.createHandlers(async (c) => {
+  const signature = c.req.header("stripe-signature");
+  if (!signature) {
+    return c.json(
+      fail({ error: "Missing signature", code: "BAD_REQUEST" }),
+      400,
+    );
+  }
+  const body = await c.req.raw.text();
+  let event: Stripe.Event;
+  try {
+    event = await stripe.webhooks.constructEventAsync(
+      body,
+      signature,
+      env.STRIPE_WEBHOOK_SECRET,
+    );
+  } catch (error) {
+    console.error(
+      "[webhooks] Signature verification failed:",
+      error instanceof Error ? error.message : error,
+    );
+    return c.json(
+      fail({ error: "Invalid webhook signature", code: "BAD_REQUEST" }),
+      400,
+    );
+  }
+
+  if (
+    event.type === "checkout.session.completed" ||
+    event.type === "checkout.session.expired"
+  ) {
+    const session = event.data.object;
+    try {
+      await enqueueStripeWebhook({
+        eventId: event.id,
+        type: event.type,
+        payload: {
+          id: session.id,
+          object: session.object,
+          payment_intent:
+            typeof session.payment_intent === "string"
+              ? session.payment_intent
+              : null,
+          metadata: session.metadata ?? null,
+          total_details: session.total_details ?? null,
+        },
+      });
+    } catch (error) {
+      // Non-2xx makes Stripe retry the delivery.
+      console.error("[webhooks] Failed to enqueue Stripe event:", error);
+      return c.json(
+        fail({ error: "Could not process event", code: "INTERNAL_ERROR" }),
+        500,
+      );
+    }
+  }
+  // ... account.updated, charge.refunded, charge.dispute.* handled identically
+
+  return c.json({ received: true });
+});
+```
+
+### Step 2: Guarded atomic transitions in the worker (`apps/worker/src/consumers/stripe-webhook.ts`)
+
+Why isn't `jobId: event.id` enough on its own? Because `removeOnComplete` eventually prunes old jobs after 24 hours (or 1,000 jobs), and two different events (or a manual API call + a webhook) can target the same order.
+
+Instead of a racy `SELECT` followed by `UPDATE`, the Stripe consumer uses **guarded atomic `UPDATE ... WHERE ... RETURNING`** statements in PostgreSQL:
+
+```ts
+const PENDING = "pending_payment" as const;
+
+async function transitionFromPending(
+  sessionId: string,
+  patch: { status: "paid" | "cancelled"; paidAt?: Date | null },
+) {
+  const [row] = await db
+    .update(order)
+    .set({ ...patch, updatedAt: new Date() })
+    .where(and(eq(order.stripeSessionId, sessionId), eq(order.status, PENDING)))
+    .returning({
+      id: order.id,
+      tenantId: order.tenantId,
+      cartId: order.cartId,
+      orderNumber: order.orderNumber,
+    });
+  return row ?? null;
+}
+```
+
+If two workers run `transitionFromPending` concurrently, PostgreSQL's row lock guarantees **only one worker** sees `status = 'pending_payment'` and receives the `RETURNING` row. The second worker gets `null` and immediately returns `{ applied: false }`—no duplicate cart clear, no duplicate merchant notification, and no duplicate confirmation email:
+
+```ts
+async function handleSessionCompleted(
+  sessionId: string,
+  paymentIntentId: string | null,
+  amountTax = 0,
+): Promise<{ applied: boolean }> {
+  const row = await transitionFromPending(sessionId, {
+    status: "paid",
+    paidAt: new Date(),
+  });
+  if (!row) return { applied: false };
+
+  // Post-commit non-blocking notification: deterministic idempotencyKey
+  void notifyTenant("TENANT_ORDER_CREATED", {
+    tenantId: row.tenantId,
+    idempotencyKey: `order-created-${row.id}`,
+    data: {
+      title: "New order received",
+      message: `Order #${row.orderNumber} was placed and paid.`,
+      actionUrl: `/orders`,
+      metadata: { orderId: row.id, orderNumber: row.orderNumber },
+    },
+  }).catch((error) => {
+    console.error("[stripe-webhook] Merchant notify failed:", error);
+  });
+
+  if (row.cartId) {
+    await db.delete(cartItem).where(eq(cartItem.cartId, row.cartId));
+  }
+  if (paymentIntentId) {
+    await db
+      .update(order)
+      .set({ stripePaymentIntentId: paymentIntentId, updatedAt: new Date() })
+      .where(eq(order.id, row.id));
+  }
+  if (amountTax > 0) {
+    await db
+      .update(order)
+      .set({
+        taxInCents: amountTax,
+        totalInCents: sql`${order.totalInCents} + ${amountTax}`,
+        updatedAt: new Date(),
+      })
+      .where(eq(order.id, row.id));
+  }
+
+  const view = await getOrderViewForEmail(row.tenantId, row.id);
+  if (view) {
+    await enqueueEmail(
+      {
+        template: "order-confirmation",
+        to: view.email,
+        subject: `Order ${view.orderNumber} confirmed`,
+        tenantId: row.tenantId,
+        idempotencyKey: `order-confirmation-${row.id}`,
+        props: {
+          orderNumber: view.orderNumber,
+          totalInCents: view.totalInCents,
+          currency: view.currency,
+          items: view.items.map((item) => ({
+            name:
+              item.variantTitle === "Default"
+                ? item.productTitle
+                : `${item.productTitle} (${item.variantTitle})`,
+            quantity: item.quantity,
+            priceInCents: item.lineTotalInCents,
+          })),
+        },
+      },
+      // BullMQ forbids ":" in job ids — dash-join the deterministic id.
+      { jobId: `order-confirmation-${row.id}` },
+    ).catch((error) => {
+      console.error(
+        "[stripe-webhook] Failed to enqueue confirmation email:",
+        error,
+      );
+    });
+  }
+  return { applied: true };
+}
+```
+
+### Transactional stock restoration & monotonic refund guards
+
+The same consumer applies two more textbook idempotency patterns:
+
+1. **Transactional inverse on expiration (`handleSessionExpired`):** Cancelling the order (`WHERE status = 'pending_payment'`) and restoring `productVariant.inventoryQuantity` happen inside a single `db.transaction(async (tx) => ...)`. If `RETURNING` is empty, the transaction returns early and stock is never double-restored.
+2. **Monotonic increase guard on refunds (`handleChargeRefunded`):** Stripe's `charge.refunded` carries cumulative `amount_refunded`. Using `lt(order.amountRefunded, payload.amount_refunded)` in the `WHERE` clause guarantees that out-of-order deliveries or already-recorded API refunds are harmless no-ops:
+
+```ts
+const [row] = await db
+  .update(order)
+  .set({
+    amountRefunded: payload.amount_refunded,
+    refundedAt: sql`coalesce(${order.refundedAt}, now())`,
+    status: sql`case when ${order.totalInCents} <= ${payload.amount_refunded} then 'refunded'::order_status else ${order.status} end`,
+    updatedAt: new Date(),
+  })
+  .where(
+    and(
+      eq(order.stripePaymentIntentId, payload.payment_intent),
+      inArray(order.status, [
+        "paid",
+        "processing",
+        "shipped",
+        "delivered",
+        "refunded",
+      ]),
+      lt(order.amountRefunded, payload.amount_refunded),
+    ),
+  )
+  .returning({
+    id: order.id,
+    tenantId: order.tenantId,
+    orderNumber: order.orderNumber,
+    email: order.email,
+    amountRefunded: order.amountRefunded,
+    currency: order.currency,
+  });
+```
+
+---
+
+## 7. Pattern 2: Delayed debounced jobs (`chat-digest`)
+
+When a customer sends five chat messages in 30 seconds, you do not want to send five separate emails. And if the merchant reads the thread two minutes later, you shouldn't email them at all.
+
+BullMQ handles this cleanly with **delayed jobs + deterministic `jobId` debouncing + live state re-evaluation**:
+
+1. `enqueueChatDigest` schedules a job with a **5-minute delay** and a deterministic `jobId` per `(threadId, recipientUserId)`. While that delayed job sits in Redis, subsequent messages in the same thread deduplicate onto the existing delayed job instead of scheduling new ones.
+2. Five minutes later, `processChatDigestJob` in `apps/worker/src/consumers/chat-digest.ts` **re-reads the live database state** (`lastReadAt`, `mutedUntil`, and messages newer than `lastReadAt`) rather than trusting stale data from enqueue time.
+3. Pure helper functions (`buildChatDigestActionUrl` and `buildChatDigestEmailProps`) are separated from the DB/BullMQ glue so they can be unit-tested without Redis or PostgreSQL.
+
+```ts
+// packages/queue/src/publishers/chat-digest.ts
+const FIVE_MINUTES_MS = 5 * 60 * 1000;
+
+export async function enqueueChatDigest(
+  data: ChatDigestJobData,
+  options?: EnqueueChatDigestOptions,
+): Promise<{ success: boolean; jobId: string }> {
+  ChatDigestJobSchema.parse(data);
+  const queue = getChatDigestQueue();
+
+  const jobId =
+    options?.jobId ||
+    data.idempotencyKey ||
+    `chat-digest:${data.threadId}:${data.recipientUserId}`;
+
+  const job = await queue.add("chat-digest", data, {
+    jobId,
+    delay: options?.delay ?? FIVE_MINUTES_MS,
+    priority: options?.priority,
+  });
+
+  return {
+    success: true,
+    jobId: String(job.id),
+  };
+}
+```
+
+At execution time, the worker fetches `chatParticipant`, `chatThread`, `user`, `tenant`, and unread `chatMessage` rows in parallel, and suppresses the email if the thread was muted or read in the meantime:
+
+```ts
+export function buildChatDigestEmailProps(
+  candidate: DigestCandidate,
+  urls: { dashboardUrl: string; storefrontUrl: string },
+): { subject: string; props: ChatDigestEmailProps } | null {
+  const now = candidate.now ?? new Date();
+  if (candidate.mutedUntil && candidate.mutedUntil > now) {
+    return null;
+  }
+
+  if (candidate.unreadMessages.length === 0) {
+    return null;
+  }
+
+  const latest = candidate.unreadMessages[0];
+  const rawPreview = latest?.body.trim() ?? "";
+  const latestPreview =
+    rawPreview.length > 140 ? `${rawPreview.slice(0, 137)}...` : rawPreview;
+
+  return {
+    subject: `[${candidate.storeName}] ${candidate.unreadMessages.length} unread message(s) in "${candidate.threadSubject}"`,
+    props: {
+      actionUrl: buildChatDigestActionUrl({
+        threadId: candidate.threadId,
+        threadType: candidate.threadType,
+        storeSlug: candidate.storeSlug,
+        isCustomerRecipient: candidate.isCustomerRecipient,
+        dashboardUrl: urls.dashboardUrl,
+        storefrontUrl: urls.storefrontUrl,
+      }),
+      storeName: candidate.storeName,
+      threadSubject: candidate.threadSubject,
+      unreadCount: candidate.unreadMessages.length,
+      latestPreview: latestPreview || "New message received.",
+    },
+  };
+}
+```
+
+---
+
+## 8. Pattern 3: Two-phase sweeps and cleanup (`storage-cleanup`)
+
+Presigned S3 uploads can be abandoned by clients before completion. Deleting S3 objects synchronously inside a cron loop doesn't scale and has no per-object retry.
+
+Instead, `apps/worker/src/consumers/storage.ts` uses a **two-phase sweep**:
+
+1. `runStorageExpirySweep()` queries expired `pending_upload` / `signed` rows, atomically transitions them to `delete_pending` (`WHERE status IN ('pending_upload', 'signed')`), and enqueues a `storage-cleanup` job per file with `idempotencyKey: storage-expiry:${file.tenantId}:${file.id}`.
+2. `createStorageCleanupWorker()` deletes the S3 object (with 5 automatic exponential retries if S3 is flaky) and only then marks the row `purged`.
+
+```ts
+export function createStorageCleanupWorker(): Worker<StorageCleanupJobData> {
+  return new Worker<StorageCleanupJobData>(
+    QueueName.STORAGE_CLEANUP,
+    async (job: Job<StorageCleanupJobData>) => {
+      const { tenantId, fileId, s3Key } = job.data;
+      await deleteS3Object(s3Key);
+      await db
+        .update(fileAsset)
+        .set({ status: "purged", purgedAt: new Date() })
+        .where(
+          and(
+            eq(fileAsset.id, fileId),
+            eq(fileAsset.tenantId, tenantId),
+            eq(fileAsset.status, "delete_pending"),
+          ),
+        );
+      return { fileId };
+    },
+    { connection: createRedisConnection() },
+  );
+}
+```
+
+---
+
+## 9. Pattern 4: Idempotent fan-out and non-blocking Pub/Sub (`notifications`)
+
+Fan-out jobs expand a single domain event into multiple per-user actions (database rows, emails, WebSocket pushes). If a fan-out job fails halfway through and retries, already-created rows must not duplicate.
+
+In `apps/worker/src/consumers/notification.ts`, each recipient's in-app row is stamped with a deterministic `idempotencyKey` (`${job.id}-${member.userId}-in-app`) and inserted with `.onConflictDoNothing().returning(...)`. Only newly inserted rows are pushed to Redis Pub/Sub via `Promise.allSettled(...)`, and `publishRealtimeEvent()` catches Redis Pub/Sub errors so realtime delivery failures never roll back or retry the database insert:
+
+```ts
+// 5. Batch insert in-app notifications idempotently
+if (inAppNotificationsToInsert.length > 0) {
+  const inserted = await db
+    .insert(notification)
+    .values(inAppNotificationsToInsert)
+    .onConflictDoNothing()
+    .returning({
+      id: notification.id,
+      userId: notification.userId,
+      tenantId: notification.tenantId,
+      type: notification.type,
+      title: notification.title,
+      message: notification.message,
+      actionUrl: notification.actionUrl,
+      createdAt: notification.createdAt,
+    });
+
+  await Promise.allSettled(
+    inserted
+      .filter((row) => row.userId !== null)
+      .map((row) =>
+        publishRealtimeEvent({
+          targetRoom: `user:${row.userId ?? ""}`,
+          event: "notification:created",
+          data: {
+            id: row.id,
+            tenantId: row.tenantId,
+            type: row.type,
+            title: row.title,
+            message: row.message,
+            actionUrl: row.actionUrl,
+            createdAt: row.createdAt.toISOString(),
+          },
+        }),
+      ),
+  );
+}
+```
+
+---
+
+## 10. Worker lifecycle, concurrency, and graceful shutdown
+
+A worker process must handle `SIGINT` (local Ctrl+C) and `SIGTERM` (Docker / Kubernetes / ECS container stop) gracefully. Calling `process.exit(0)` immediately kills in-flight jobs mid-transaction and leaves their BullMQ locks dangling in Redis until `lockDuration` expires.
+
+![BullMQ Job State Machine and Worker Lifecycle](/images/blog/bullmq-job-lifecycle.svg)
+
+*Figure 3: BullMQ job states, exponential retry loop, stalled-job recovery, and graceful shutdown drain.*
+
+In `apps/worker/src/index.ts`, all workers boot together, periodic timers are tracked, and `handleShutdown` stops the timer and awaits `worker.close()` on every consumer in parallel:
+
+```ts
+import { env } from "@hono-commerce/env/worker";
+
+import { createChatDigestWorker } from "./consumers/chat-digest";
+import { createEmailWorker } from "./consumers/email";
+import { createNotificationWorker } from "./consumers/notification";
+import {
+  createStorageCleanupWorker,
+  runStorageExpirySweep,
+} from "./consumers/storage";
+import { createStripeWebhookConsumer } from "./consumers/stripe-webhook";
+
+const emailWorker = createEmailWorker();
+const stripeWebhookWorker = createStripeWebhookConsumer();
+const notificationWorker = createNotificationWorker();
+const storageCleanupWorker = createStorageCleanupWorker();
+const chatDigestWorker = createChatDigestWorker();
+
+const storageExpiryTimer = setInterval(
+  () => {
+    void runStorageExpirySweep().catch((error) => {
+      console.error("[Worker:Storage] Expiry sweep failed:", error);
+    });
+  },
+  5 * 60 * 1000,
+);
+void runStorageExpirySweep().catch((error) => {
+  console.error("[Worker:Storage] Initial expiry sweep failed:", error);
+});
+
+async function handleShutdown(signal: string) {
+  console.log(`\n[Worker] Received ${signal}. Shutting down gracefully...`);
+  try {
+    clearInterval(storageExpiryTimer);
+    await Promise.all([
+      emailWorker.close(),
+      stripeWebhookWorker.close(),
+      notificationWorker.close(),
+      storageCleanupWorker.close(),
+      chatDigestWorker.close(),
+    ]);
+    console.log("[Worker] All workers closed. Exiting process.");
+    process.exit(0);
+  } catch (err) {
+    console.error("[Worker] Error during shutdown:", err);
+    process.exit(1);
+  }
+}
+
+process.on("SIGINT", () => handleShutdown("SIGINT"));
+process.on("SIGTERM", () => handleShutdown("SIGTERM"));
+```
+
+When `worker.close()` is called:
+1. The worker immediately stops fetching new jobs from Redis.
+2. It waits for all currently executing `active` jobs (up to `concurrency: 5` per worker) to finish and acknowledge completion.
+3. It closes its dedicated Redis connection cleanly before the process exits.
+
+---
+
+## 11. Observability with Bull-Board and RBAC
+
+Queues are opaque without a UI to inspect waiting counts, active jobs, failed stack traces, and retry buttons. Hono Commerce mounts `@bull-board/api` + `@bull-board/hono` directly inside `apps/api/src/routes/admin/queues.ts`, gated behind session authentication and `QUEUES:READ` permission:
+
+```ts
+import { createBullBoard } from "@bull-board/api";
+import { BullMQAdapter } from "@bull-board/api/bullMQAdapter";
+import { HonoAdapter } from "@bull-board/hono";
+import { auth } from "@hono-commerce/auth";
+import { hasPermission } from "@hono-commerce/auth/permissions";
+import { getEmailQueue, getStripeWebhookQueue } from "@hono-commerce/queue";
+import { Hono } from "hono";
+import { serveStatic } from "hono/bun";
+
+const serverAdapter = new HonoAdapter(serveStatic);
+const BASE_PATH = "/admin/queues";
+serverAdapter.setBasePath(BASE_PATH);
+
+createBullBoard({
+  queues: [
+    new BullMQAdapter(getEmailQueue()),
+    new BullMQAdapter(getStripeWebhookQueue()),
+  ],
+  serverAdapter,
+});
+
+export const queuesRouter = new Hono();
+
+queuesRouter.use("/*", async (c, next) => {
+  const session = await auth.api.getSession({ headers: c.req.raw.headers });
+  if (!session) {
+    return c.text("Unauthorized: Admin session required", 401);
+  }
+
+  if (!hasPermission(session.user, "QUEUES:READ")) {
+    return c.text("Forbidden: Queue observability permission required", 403);
+  }
+
+  return next();
+});
+
+queuesRouter.route("/", serverAdapter.registerPlugin());
+```
+
+---
+
+## 12. Testing workers: unit vs. real Redis integration
+
+Mocking BullMQ everywhere hides real serialization, `jobId` deduplication, and Redis lock behavior. Hono Commerce tests workers at two layers:
+
+1. **Unit tests (`*.unit.test.ts`):** Test pure business logic extracted from consumers (like `buildChatDigestEmailProps` and `buildChatDigestActionUrl` in `chat-digest.unit.test.ts`, or `serializeRealtimeEvent` in `publish.unit.test.ts`) with zero network dependencies.
+2. **Integration tests (`*.integration.test.ts`):** Spin up real BullMQ `Worker`s against a live Redis + PostgreSQL instance, enqueue real jobs via publishers, and await completion deterministically using BullMQ's `QueueEvents` (`await job.waitUntilFinished(queueEvents)`), asserting the **database state** and **idempotency under redelivery**.
+
+```ts
+// Pattern used in apps/worker/src/consumers/stripe-webhook.integration.test.ts
+const queueEvents = new QueueEvents(QueueName.STRIPE_WEBHOOKS, {
+  connection: createRedisConnection(),
+});
+await queueEvents.waitUntilReady();
+
+const worker = createStripeWebhookConsumer();
+try {
+  const { jobId } = await enqueueStripeWebhook(eventPayload);
+  const job = await getStripeWebhookQueue().getJob(jobId);
+  await job?.waitUntilFinished(queueEvents, 10_000);
+  // Assert order.status === "paid", inventory unchanged, email enqueued once
+} finally {
+  await worker.close();
+  await queueEvents.close();
+}
+```
+
+---
+
+## 13. Technical interview quick reference: BullMQ & Redis internals
+
+If you are preparing for a backend or distributed systems interview, these are the exact questions this architecture answers:
+
+| Topic | What happens & why it matters |
+|---|---|
+| **Why `maxRetriesPerRequest: null`?** | BullMQ `Worker`s issue blocking Redis reads. Default `ioredis` (`maxRetriesPerRequest: 20`) throws during a transient Redis disconnect; `null` lets the worker wait and recover cleanly. |
+| **Why separate Redis connections for `Queue` vs `Worker`?** | Blocking commands (`BZPOPMIN` / `BRPOPLPUSH`) tie up the TCP socket. Sharing one connection across workers or producers causes head-of-line blocking and timeouts. |
+| **What is a stalled job?** | Every active job holds a Redis lock (default `lockDuration: 30000ms`), renewed every `lockDuration / 2`. If a worker crashes or blocks the event loop with CPU-heavy sync work, the lock expires; BullMQ's stalled-job check moves it back to `wait` (up to `maxStalledCount`). |
+| **Why isn't `jobId` enough for idempotency?** | `jobId` deduplicates *only* while the job record still exists in Redis (`wait`, `active`, `delayed`, or retained `completed`/`failed`). Once `removeOnComplete` prunes it, the same `jobId` can be enqueued again. Permanent idempotency belongs in PostgreSQL (`WHERE status = ... RETURNING`, unique constraints + `onConflictDoNothing()`). |
+| **How does BullMQ handle concurrency?** | `concurrency: 5` lets a single Node.js/Bun `Worker` process up to 5 async jobs concurrently on one event loop—ideal for I/O-bound work (DB, HTTP, S3, SMTP). For CPU-bound work (PDF/image/video encoding), use BullMQ **sandboxed processors** (separate child processes / worker threads) so the main event loop still renews Redis locks. |
+| **Where is BullMQ's Dead-Letter Queue (DLQ)?** | BullMQ doesn't create a separate DLQ by default; jobs that exhaust `attempts` move to the queue's `failed` set (`removeOnFail: { age: 604800 }`). You inspect/replay them via Bull-Board or move them to an archive queue in `worker.on("failed")`. |
+| **Redis persistence & eviction policy?** | Never run BullMQ on a Redis instance configured with `maxmemory-policy allkeys-lru`—Redis will silently evict queue keys and job locks! Always use **`noeviction`** and enable AOF (`appendonly yes`) for durability. |
+
+---
+
+## 14. Blueprint checklist for building this in a new Node.js project
+
+If you are scaffolding a new Node.js / TypeScript worker system from scratch:
+
+1. **Isolate the queue layer** in a dedicated package (`packages/queue`) with `QueueName` constants, Zod job schemas (`jobs/*`), and typed publishers (`publishers/*`). Never import `bullmq` in API routes.
+2. **Split Redis connection helpers:** `getRedisConnection()` singleton for producers, `createRedisConnection()` factory for each `Worker` and `QueueEvents` instance, both with `maxRetriesPerRequest: null`, `enableReadyCheck: false`, and `lazyConnect: true`.
+3. **Configure `defaultJobOptions`** on every `Queue`: explicit `attempts`, exponential `backoff`, bounded `removeOnComplete`, and multi-day `removeOnFail`.
+4. **Validate at the enqueue boundary** (`Schema.parse(data)`) and use dash-joined deterministic `jobId`s (avoiding `:`).
+5. **Design consumers for at-least-once execution:** use guarded atomic SQL updates (`WHERE ... RETURNING`), transactions for multi-row state changes, `onConflictDoNothing()` for fan-out inserts, and `Promise.allSettled` for non-critical side effects.
+6. **Handle `SIGINT` and `SIGTERM`** by clearing intervals and awaiting `Promise.all(workers.map(w => w.close()))`.
+7. **Mount Bull-Board** behind authentication + RBAC, and verify critical consumers with real Redis + PostgreSQL integration tests using `QueueEvents`.
