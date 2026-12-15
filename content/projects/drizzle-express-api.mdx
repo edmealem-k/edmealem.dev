@@ -1,40 +1,123 @@
 ---
 title: "drizzle-express-api"
 slug: "drizzle-express-api"
-tagline: "Production-grade REST API with Drizzle ORM and PostgreSQL"
-summary: "Type-safe REST API exploring Drizzle ORM architectural patterns in Node.js and TypeScript. Implements relational modeling, zero-downtime schema migrations, query composition, Zod validation, and containerized PostgreSQL."
+tagline: "Type-safe Express 5 & PostgreSQL REST API exploring Drizzle ORM schemas, partial unique indexes, Zod contracts, and SQL migrations"
+summary: "Reference backend API built with Express 5, TypeScript, Drizzle ORM, postgres.js, and PostgreSQL. Implements relational schema modeling, partial unique indexes for soft deletes, drizzle-zod validation, JWT authentication, and versioned drizzle-kit migrations."
 category: "Backend & Database Engineering"
 status: "Completed"
 featured: true
 order: 5
-tags: ["TypeScript", "Node.js", "Express", "Drizzle ORM", "PostgreSQL", "Docker", "Zod"]
+tags: ["TypeScript", "Node.js", "Express", "Drizzle ORM", "PostgreSQL", "Zod", "JWT"]
 coverImage: "/images/projects/drizzle-express-api.webp"
 repositoryUrl: "https://github.com/edmealem-k/drizzle-express-api"
 liveUrl: null
 published: true
+relatedPosts: ["drizzle-orm-postgres-schemas-relations-migrations"]
 ---
 
-*A hands-on reference API exploring Drizzle ORM, PostgreSQL relational modeling, and migrations.*
+**drizzle-express-api** is an open-source reference API built to master Drizzle ORM and PostgreSQL patterns in a clean, strict TypeScript backend. Rather than hiding SQL behind active-record magic, it pairs explicit PostgreSQL constraints, versioned `drizzle-kit` migrations, `drizzle-zod` boundary validation, and JWT authentication with predictable query projections.
 
-## Overview
+While building this repository, I also wrote a comprehensive 33-minute companion guide documenting the exact mental model and code patterns behind it: [Drizzle ORM with PostgreSQL: A Practical Guide to Schemas, Relations, and Migrations](/blog/drizzle-orm-postgres-schemas-relations-migrations).
 
-`drizzle-express-api` is an open-source reference API built to demonstrate real-world patterns with Drizzle ORM and PostgreSQL in modern TypeScript backends.
+![drizzle-express-api Layered Request and Persistence Architecture](/images/projects/drizzle-express-api-architecture.svg)
 
-It bridges the gap between basic ORM tutorials and production engineering by focusing on relational modeling, inferred types, explicit query composition, and safe database migration lifecycles.
+*Figure 1: Layered request flow from Express 5 routes and Zod boundary validation through JWT auth middleware, controllers, and Drizzle ORM (`postgres.js`) to PostgreSQL.*
 
-## Key Technical Highlights
+---
 
-- **Typed Schema Modeling:** Full relational models with primary keys, foreign key constraints, timestamps, and indexes.
-- **Drizzle Queries vs SQL:** Demonstrates both Drizzle's high-level relational query API (`db.query.*`) and explicit SQL builder (`db.select().from()`) with joins.
-- **Migration Workflows:** Automated migration generation and programmatic execution using `drizzle-kit` and Dockerized PostgreSQL instances.
-- **Input Validation & Types:** Runtime contract enforcement using Zod and `drizzle-zod` for zero-overhead validation across request boundaries.
-- **Containerization:** Complete `docker-compose.yml` environment with health checks and volume persistence.
+## Codebase topology
 
-## Technology Stack
+| Module | Path | Responsibility |
+|---|---|---|
+| Entrypoint | `src/index.ts` | Express 5 app setup, JSON body parsing, `/api/auth` & `/api/users` mounts, and global `errorHandler` |
+| Database client | `src/db/index.ts` | Instantiates `postgres(DATABASE_URL)` and exports `drizzle(client, { schema })` with full schema & relations metadata |
+| Schema & relations | `src/db/schema/` | `users.ts`, `posts.ts`, `relations.ts`, and `index.ts` barrel export for Drizzle queries and `drizzle-kit` |
+| Validators | `src/db/schema/validators.ts` | `drizzle-zod` derived schemas (`insertUserSchema`, `selectUserSchema`) and strict API request/param Zod schemas |
+| Auth middleware | `src/middleware/auth.ts` | Fail-fast `JWT_SECRET` check, `Bearer` token extraction, JWT verification, and `req.userId` attachment |
+| Error handler | `src/middleware/errorHandler.ts` | Centralized 500 handler returning sanitized JSON (exposing `err.message` only when `NODE_ENV === "development"`) |
+| Controllers | `src/controllers/` | `auth.controller.ts` (register, login) and `user.controller.ts` (CRUD, projections, soft delete, PG `23505` handling) |
+| Migrations | `drizzle/0000` – `0003` | Versioned SQL migrations generated via `drizzle-kit generate` and tracked in `drizzle/meta/` |
 
-- **Language & Runtime:** TypeScript, Node.js
-- **Framework:** Express.js with custom middleware pipelines
-- **ORM:** Drizzle ORM & Drizzle Kit
-- **Database:** PostgreSQL (with `postgres.js` driver)
-- **Validation:** Zod, `drizzle-zod`
-- **Environment:** Docker, Docker Compose
+---
+
+## API surface
+
+| Method & Route | Auth | Validation | Behavior & Status Codes |
+|---|---|---|---|
+| `POST /api/auth/register` | Public | `createUserRequestSchema` | Hashes password (`bcryptjs`, cost 10), inserts with `.onConflictDoNothing()`, returns `201` (`id`, `name`, `email`) or `409` on duplicate active email |
+| `POST /api/auth/login` | Public | `loginRequestSchema` | Queries active, non-deleted user (`isActive = true` and `deletedAt IS NULL`), verifies password, signs 7-day JWT (`200` / `401`) |
+| `GET /api/users` | `requireAuth` | — | Lists active, non-deleted users ordered by `id` using `publicUserFields` projection (`200`) |
+| `GET /api/users/:id` | `requireAuth` | `userIdParamSchema` | Coerces positive integer `id`, fetches single active non-deleted user (`200` / `400` / `404`) |
+| `POST /api/users` | `requireAuth` | `createUserRequestSchema` | Admin/authenticated user creation with `onConflictDoNothing()` conflict guard (`201` / `409`) |
+| `PATCH /api/users/:id` | `requireAuth` | `userIdParamSchema` + `updateUserRequestSchema` | Partial update guarded by `.refine()` (requires `name` or `email`) and `deletedAt IS NULL`; maps PostgreSQL `23505` to `409` |
+| `DELETE /api/users/:id` | `requireAuth` | `userIdParamSchema` | Soft-deletes user by setting `deletedAt = new Date()` and `isActive = false`, returning `204 No Content` |
+
+---
+
+## Core engineering patterns
+
+### 1. Partial unique indexes for soft deletes in PostgreSQL
+
+Soft-deleting rows by setting `deleted_at` breaks a naive `UNIQUE(email)` constraint: once a user is soft-deleted, nobody can re-register with that email address. In `src/db/schema/users.ts`, `users` solves this at the database engine level with a PostgreSQL **partial unique index**:
+
+```ts
+export const users = pgTable(
+  "users",
+  {
+    id: serial("id").primaryKey(),
+    name: varchar("name", { length: 100 }).notNull(),
+    email: varchar("email", { length: 150 }).notNull(),
+    passwordHash: varchar("password_hash", { length: 255 }).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    deletedAt: timestamp("deleted_at"),
+  },
+  (table) => ({
+    uniqueNonDeletedEmail: uniqueIndex("users_non_deleted_email_unique")
+      .on(table.email)
+      .where(sql`${table.deletedAt} IS NULL`),
+  }),
+);
+```
+
+This guarantees uniqueness across active accounts inside PostgreSQL itself—so concurrent registrations cannot race past application-level checks—while still preserving soft-deleted records for auditability.
+
+### 2. Separating foreign keys from Drizzle `relations()`
+
+A central Drizzle design principle is keeping **database-level constraints** distinct from **query-level relation metadata**:
+
+- **SQL foreign key (`src/db/schema/posts.ts`):** `posts.authorId` references `users.id` with `{ onDelete: "cascade" }`, enforced by PostgreSQL (`ALTER TABLE "posts" ADD CONSTRAINT ... ON DELETE cascade`).
+- **Drizzle relations (`src/db/schema/relations.ts`):** `userRelations` (`many(posts)`) and `postsRelations` (`one(users)`) describe how Drizzle's relational query API traverses tables when `schema` is passed to `drizzle(client, { schema })`.
+
+Defining `relations()` alone never creates a foreign key in PostgreSQL, and defining a foreign key alone does not wire up `db.query.users.findMany({ with: { posts: true } })`—the codebase keeps both explicit.
+
+### 3. Versioned migration evolution (`0000` $\to$ `0003`)
+
+Rather than mutating a live schema with `push`, schema changes are tracked as sequential SQL migrations in `drizzle/`:
+
+1. `0000_confused_tony_stark.sql` — Creates `users` and `posts` tables plus the `posts_author_id_users_id_fk` cascade foreign key.
+2. `0001_fixed_skin.sql` — Adds nullable `deleted_at` timestamp column to `users` to support soft deletes.
+3. `0002_tough_maximus.sql` — Adds `password_hash` (`varchar(255) NOT NULL`) and an initial B-tree index `email_indx` on `users(email)`.
+4. `0003_smooth_dakota_north.sql` — Drops `email_indx` and creates the partial unique index `users_non_deleted_email_unique` (`WHERE "users"."deleted_at" IS NULL`).
+
+### 4. Runtime validation with `drizzle-zod` and Zod
+
+TypeScript types vanish at runtime, so `src/db/schema/validators.ts` enforces contracts at the Express boundary:
+
+- `createInsertSchema(users)` and `createSelectSchema(users)` derive base shapes directly from the Drizzle table definition.
+- Request schemas (`createUserRequestSchema`, `loginRequestSchema`, `updateUserRequestSchema`) trim strings, enforce length bounds matching `varchar(100)` / `varchar(150)`, require 8+ character passwords, and use `.refine()` on `PATCH` payloads so empty update bodies are rejected with `400`.
+- `userIdParamSchema` uses `z.coerce.number().int().positive()` to reject malformed `:id` route parameters before any SQL query runs.
+
+### 5. Fail-fast auth, safe projections, and conflict mapping
+
+- **Startup secret guard:** Both `auth.controller.ts` and `middleware/auth.ts` throw immediately at module load if `JWT_SECRET` is unset, preventing insecure fallback secrets.
+- **Explicit column projections:** Every `select`, `insert().returning()`, and `update().returning()` in `user.controller.ts` uses `publicUserFields` (`id`, `name`, `email`, `isActive`, `createdAt`) so `passwordHash` and `deletedAt` are never serialized in responses.
+- **Race-safe conflict handling:** Registration and creation use `.onConflictDoNothing().returning(...)` to return `409 Conflict` cleanly on duplicate active emails, while `PATCH /api/users/:id` inspects PostgreSQL error code `"23505"` (`unique_violation`) via `isUniqueViolation()` to return `409`.
+
+---
+
+## Scope, build configuration & companion guide
+
+- **Strict TypeScript build:** `tsconfig.json` compiles `src/**/*` and `drizzle.config.ts` with `strict: true` and `noUncheckedIndexedAccess: true`, excluding `*.test.ts` / `*.spec.ts` files from `dist/`.
+- **Current repository scope:** The `posts` table and bidirectional `relations()` are modeled in the schema and migrations as the relational foundation, while the HTTP layer exposes `/api/auth` and `/api/users` alongside an initial Vitest/Supertest test scaffold (`src/controllers/user.controller.test.ts`).
+- **Companion deep-dive:** For step-by-step explanations of inferred types (`$inferSelect` / `$inferInsert`), `db.query.*` vs. `db.select().from()`, and migration internals, read [Drizzle ORM with PostgreSQL: A Practical Guide to Schemas, Relations, and Migrations](/blog/drizzle-orm-postgres-schemas-relations-migrations).

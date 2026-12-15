@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+  <title id="title">drizzle-express-api Request and Database Architecture</title>
+  <desc id="desc">Express 5 HTTP requests pass through Zod request validation and JWT requireAuth middleware into auth and user controllers, which execute typed Drizzle ORM queries via postgres.js against PostgreSQL tables (users with a partial unique index for soft deletes, and posts with cascade foreign keys) managed by drizzle-kit migrations.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111827"/>
+      <stop offset="1" stop-color="#090d16"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#71839d"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#34d399"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#60a5fa"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="560" rx="28" fill="url(#bg)"/>
+  <text x="40" y="52" fill="#f3f6fb" font-family="Arial, sans-serif" font-size="25" font-weight="700">drizzle-express-api: Layered Request &amp; Persistence Architecture</text>
+  <text x="40" y="80" fill="#9aa9bc" font-family="Arial, sans-serif" font-size="15">Express 5 + Zod boundary validation + JWT auth + Drizzle ORM (postgres.js) + PostgreSQL partial unique indexes.</text>
+
+  <g font-family="Arial, sans-serif">
+    <!-- Col 1: HTTP & Middleware -->
+    <rect x="30" y="114" width="270" height="396" rx="16" fill="#131c2e" stroke="#3b82f6"/>
+    <text x="48" y="144" fill="#93c5fd" font-size="12" font-weight="700" letter-spacing="1">EXPRESS 5 HTTP BOUNDARY</text>
+
+    <rect x="46" y="166" width="238" height="96" rx="12" fill="#0f172a" stroke="#34445e"/>
+    <text x="62" y="194" fill="#eef3fa" font-size="15" font-weight="700">/api/auth/*</text>
+    <text x="62" y="216" fill="#9aa9bc" font-size="12">POST /register (bcrypt + 409)</text>
+    <text x="62" y="234" fill="#9aa9bc" font-size="12">POST /login (7d JWT sign)</text>
+    <text x="62" y="250" fill="#60a5fa" font-size="11">src/routes/auth.route.ts</text>
+
+    <rect x="46" y="278" width="238" height="114" rx="12" fill="#0f172a" stroke="#34445e"/>
+    <text x="62" y="306" fill="#eef3fa" font-size="15" font-weight="700">/api/users/*</text>
+    <text x="62" y="328" fill="#9aa9bc" font-size="12">Protected by requireAuth()</text>
+    <text x="62" y="346" fill="#9aa9bc" font-size="12">GET, POST, PATCH, DELETE</text>
+    <text x="62" y="364" fill="#9aa9bc" font-size="12">Bearer JWT -&gt; req.userId</text>
+    <text x="62" y="380" fill="#60a5fa" font-size="11">src/routes/users.route.ts</text>
+
+    <rect x="46" y="408" width="238" height="84" rx="12" fill="#0f172a" stroke="#34445e"/>
+    <text x="62" y="434" fill="#eef3fa" font-size="14" font-weight="700">errorHandler Middleware</text>
+    <text x="62" y="454" fill="#9aa9bc" font-size="12">500 JSON envelope</text>
+    <text x="62" y="472" fill="#9aa9bc" font-size="12">Dev-only error message</text>
+
+    <!-- Arrow Col 1 -> Col 2 -->
+    <path d="M300 310h48" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrow-blue)"/>
+    <text x="303" y="296" fill="#93c5fd" font-size="11" font-weight="700">Validated</text>
+
+    <!-- Col 2: Validation & Controllers -->
+    <rect x="352" y="114" width="356" height="396" rx="16" fill="#131c2e" stroke="#34d399"/>
+    <text x="370" y="144" fill="#6ee7b7" font-size="12" font-weight="700" letter-spacing="1">CONTROLLERS &amp; ZOD CONTRACTS</text>
+
+    <rect x="368" y="166" width="324" height="128" rx="12" fill="#0f172a" stroke="#34445e"/>
+    <text x="384" y="194" fill="#eef3fa" font-size="15" font-weight="700">Zod + drizzle-zod Validators</text>
+    <text x="384" y="216" fill="#9aa9bc" font-size="12">createInsertSchema / createSelectSchema</text>
+    <text x="384" y="234" fill="#9aa9bc" font-size="12">createUserRequestSchema (min 8 char pwd)</text>
+    <text x="384" y="252" fill="#9aa9bc" font-size="12">updateUserRequestSchema (.refine() guard)</text>
+    <text x="384" y="270" fill="#34d399" font-size="11">userIdParamSchema (coerced positive int)</text>
+
+    <rect x="368" y="310" width="324" height="182" rx="12" fill="#0f172a" stroke="#34445e"/>
+    <text x="384" y="338" fill="#eef3fa" font-size="15" font-weight="700">Auth &amp; User Controllers</text>
+    <text x="384" y="360" fill="#9aa9bc" font-size="12">publicUserFields projection (no passwordHash)</text>
+    <text x="384" y="378" fill="#9aa9bc" font-size="12">onConflictDoNothing() -&gt; 409 Conflict</text>
+    <text x="384" y="396" fill="#9aa9bc" font-size="12">PG 23505 unique error mapping on PATCH</text>
+    <text x="384" y="414" fill="#9aa9bc" font-size="12">Soft delete: deletedAt + isActive = false</text>
+    <text x="384" y="432" fill="#9aa9bc" font-size="12">Fail-fast JWT_SECRET check at startup</text>
+    <text x="384" y="454" fill="#34d399" font-size="11">src/controllers/{auth,user}.controller.ts</text>
+
+    <!-- Arrow Col 2 -> Col 3 -->
+    <path d="M708 310h48" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-emerald)"/>
+    <text x="712" y="296" fill="#6ee7b7" font-size="11" font-weight="700">SQL / ORM</text>
+
+    <!-- Col 3: Drizzle ORM & PostgreSQL -->
+    <rect x="760" y="114" width="410" height="396" rx="16" fill="#131c2e" stroke="#64748b"/>
+    <text x="778" y="144" fill="#cbd5e1" font-size="12" font-weight="700" letter-spacing="1">DRIZZLE ORM &amp; POSTGRESQL</text>
+
+    <rect x="776" y="166" width="378" height="114" rx="12" fill="#0f172a" stroke="#34445e"/>
+    <text x="792" y="194" fill="#eef3fa" font-size="15" font-weight="700">users Table (pgTable)</text>
+    <text x="792" y="216" fill="#9aa9bc" font-size="12">id, name, email, passwordHash, isActive</text>
+    <text x="792" y="234" fill="#9aa9bc" font-size="12">createdAt, deletedAt (soft-delete timestamp)</text>
+    <text x="792" y="254" fill="#34d399" font-size="11">Partial Unique Index: WHERE deleted_at IS NULL</text>
+
+    <rect x="776" y="296" width="378" height="96" rx="12" fill="#0f172a" stroke="#34445e"/>
+    <text x="792" y="324" fill="#eef3fa" font-size="15" font-weight="700">posts Table &amp; relations()</text>
+    <text x="792" y="346" fill="#9aa9bc" font-size="12">authorId -&gt; users.id (ON DELETE CASCADE)</text>
+    <text x="792" y="366" fill="#60a5fa" font-size="11">userRelations (many) &amp; postsRelations (one)</text>
+
+    <rect x="776" y="408" width="378" height="84" rx="12" fill="#0f172a" stroke="#34445e"/>
+    <text x="792" y="434" fill="#eef3fa" font-size="14" font-weight="700">drizzle-kit Migrations (0000 -&gt; 0003)</text>
+    <text x="792" y="454" fill="#9aa9bc" font-size="12">postgres.js driver + drizzle(client, { schema })</text>
+    <text x="792" y="472" fill="#9aa9bc" font-size="12">Versioned SQL snapshots in drizzle/</text>
+  </g>
+</svg>
