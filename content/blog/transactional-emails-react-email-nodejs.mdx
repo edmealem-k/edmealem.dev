@@ -1,0 +1,628 @@
+---
+title: "Transactional Emails in Node.js with React Email: Type-Safe Templates, Queues, and Multi-Transport Delivery"
+slug: "transactional-emails-react-email-nodejs"
+description: "A full-stack blueprint for transactional email in Node.js and TypeScript using React Email, Zod discriminated unions, BullMQ, Nodemailer/Mailpit, and Resend—complete with concurrent HTML/plaintext rendering, transport resolution, and integration tests."
+date: "2026-12-15"
+updatedAt: null
+author: "edmealem"
+tags: ["Node.js", "TypeScript", "React Email", "Email", "Architecture"]
+featured: true
+published: true
+coverImage: "/images/blog/transactional-emails-react-email-nodejs.webp"
+coverImageAlt: "Transactional Emails with React Email cover card with Node.js and TypeScript badges"
+relatedPosts: ["reliable-background-jobs-nodejs"]
+---
+
+Transactional email is deceptively easy to hack together and surprisingly easy to get wrong in production.
+
+In a typical early-stage codebase, email logic starts as inline HTML template strings inside an API route, sent synchronously with a single provider SDK. A few months later, the team has:
+
+- Broken HTML in Outlook and Gmail because of unsupported CSS.
+- No plaintext fallback (hurting spam scores and accessibility).
+- `props: any` passed to template helpers, causing `undefined` values to leak into customer receipts.
+- Slow HTTP endpoints blocked on third-party SMTP/API latency.
+- Painful local development where devs either spam real inboxes or comment out email calls.
+
+This guide documents the full-stack email architecture built in [Hono Commerce](https://github.com/edmealem-k/hono-commerce). It pairs **React Email** (`@react-email/components`, `@react-email/render`) with **Zod discriminated unions**, **BullMQ**, **Nodemailer** (for SMTP / Mailpit), and **Resend**—so every email from magic links to itemized order receipts is compile-time type-safe, runtime-validated, queued asynchronously, and testable against a real local inbox.
+
+> **Prerequisite:** This article builds on the queue and worker foundation covered in [Reliable Background Jobs in Node.js with BullMQ](/blog/reliable-background-jobs-nodejs). Here we zoom in on the **email contract, React Email component system, concurrent rendering, transport resolution, and testing**.
+
+---
+
+## 1. The four-layer email architecture
+
+Instead of coupling your API routes to HTML templates or an email vendor SDK, split transactional email into four clean layers:
+
+| Layer | Package / App | Responsibility |
+|---|---|---|
+| **1. Typed Contract & Publisher** | `packages/queue` (`jobs/email.ts`, `publishers/email.ts`) | Zod schemas, `EmailTemplatePropsMap`, discriminated union `EmailJobData<T>`, and `enqueueEmail()` |
+| **2. Template Design System & Registry** | `packages/notification` (`src/templates/*`) | Shared `EmailLayout` primitives, inline `emailTokens`, React Email templates, and `renderEmailTemplate()` |
+| **3. Worker Renderer & Consumer** | `apps/worker` (`consumers/email.ts`, `renderers/email.ts`) | BullMQ `Worker` that narrows the discriminated union and renders HTML + plaintext |
+| **4. Multi-Transport Router** | `apps/worker` (`transports/*`) | `resolveEmailTransport()` routing across Console (dev), SMTP/Mailpit (local/self-hosted), and Resend (production) |
+
+![Transactional Email Pipeline: Enqueue, Render, Transport](/images/blog/react-email-pipeline.svg)
+
+*Figure 1: Producers only pass a template name and typed props. React Email rendering and provider transport selection happen strictly inside `apps/worker`.*
+
+### Why render inside the worker instead of the API?
+
+1. **Tiny Redis payloads:** Storing `{ template: "order-confirmation", props: { ... } }` in BullMQ takes ~500 bytes of JSON. Storing pre-rendered HTML + plaintext bloats Redis RAM by 20–50x per job.
+2. **Hotfixable retries:** If a template has a formatting bug and jobs are retrying or waiting in the failed set, fixing the React Email component and redeploying the worker immediately fixes the rendered output on retry.
+3. **Zero HTTP latency:** Rendering React trees to HTML + plaintext and waiting on an external SMTP/HTTP handshake never blocks an API response.
+
+---
+
+## 2. Single source of truth: Zod schemas & `EmailTemplatePropsMap`
+
+Every email template starts as a **contract** in `packages/queue/src/jobs/email.ts`. By defining the template enum, individual prop schemas, `EmailTemplatePropsMap`, and the `EmailPayloadSchema` discriminated union in one place, both producers (`apps/api`, `packages/auth`) and consumers (`packages/notification`, `apps/worker`) share identical types with **zero `any` or `unknown`**.
+
+```ts
+// packages/queue/src/jobs/email.ts
+import { z } from "zod";
+
+export const EmailTemplateSchema = z.enum([
+  "magic-link",
+  "tenant-invitation",
+  "order-confirmation",
+  "order-shipped",
+  "order-refunded",
+  "system-alert",
+  "chat-digest",
+]);
+export type EmailTemplate = z.infer<typeof EmailTemplateSchema>;
+
+export const MagicLinkEmailPropsSchema = z.object({
+  actionUrl: z.string().min(1),
+  token: z.string().optional(),
+  expiresInMinutes: z.number().int().positive().optional(),
+});
+export type MagicLinkEmailProps = z.infer<typeof MagicLinkEmailPropsSchema>;
+
+export const OrderItemSchema = z.object({
+  name: z.string().min(1),
+  quantity: z.number().int().positive(),
+  priceInCents: z.number().int().nonnegative(),
+});
+export type OrderItem = z.infer<typeof OrderItemSchema>;
+
+export const OrderConfirmationEmailPropsSchema = z.object({
+  actionUrl: z.string().min(1).optional(),
+  orderNumber: z.string().min(1),
+  totalInCents: z.number().int().nonnegative(),
+  currency: z.string().optional(),
+  items: z.array(OrderItemSchema),
+});
+export type OrderConfirmationEmailProps = z.infer<
+  typeof OrderConfirmationEmailPropsSchema
+>;
+
+// Strongly-typed mapping between template name and its props
+export type EmailTemplatePropsMap = {
+  "magic-link": MagicLinkEmailProps;
+  "tenant-invitation": InvitationEmailProps;
+  "order-confirmation": OrderConfirmationEmailProps;
+  "order-shipped": OrderShippedEmailProps;
+  "order-refunded": OrderRefundedEmailProps;
+  "system-alert": SystemAlertEmailProps;
+  "chat-digest": ChatDigestEmailProps;
+};
+```
+
+Next, the common envelope (`to`, `subject`, `tenantId`, `idempotencyKey`) is composed with the `template` discriminated union via `BaseEmailJobSchema.and(EmailPayloadSchema)`:
+
+```ts
+export const BaseEmailJobSchema = z.object({
+  to: z.string().email(),
+  subject: z.string().min(1),
+  tenantId: z.string().optional(),
+  idempotencyKey: z.string().optional(),
+});
+export type BaseEmailJob = z.infer<typeof BaseEmailJobSchema>;
+
+export const EmailPayloadSchema = z.discriminatedUnion("template", [
+  z.object({
+    template: z.literal("magic-link"),
+    props: MagicLinkEmailPropsSchema,
+  }),
+  z.object({
+    template: z.literal("tenant-invitation"),
+    props: InvitationEmailPropsSchema,
+  }),
+  z.object({
+    template: z.literal("order-confirmation"),
+    props: OrderConfirmationEmailPropsSchema,
+  }),
+  // ... order-shipped, order-refunded, system-alert, chat-digest
+]);
+
+export const EmailJobSchema = BaseEmailJobSchema.and(EmailPayloadSchema);
+
+export type EmailJobDataMap = {
+  [K in EmailTemplate]: BaseEmailJob & {
+    template: K;
+    props: EmailTemplatePropsMap[K];
+  };
+};
+
+export type EmailJobData<T extends EmailTemplate = EmailTemplate> =
+  EmailJobDataMap[T];
+```
+
+And the publisher (`packages/queue/src/publishers/email.ts`) uses `T extends EmailTemplate` so TypeScript autocompletes and checks `props` for whichever `template` string you pass—and `EmailJobSchema.parse(data)` enforces the same contract at runtime before anything enters Redis:
+
+```ts
+export async function enqueueEmail<T extends EmailTemplate>(
+  data: EmailJobData<T>,
+  options?: EnqueueEmailOptions,
+): Promise<{ success: boolean; jobId: string }> {
+  EmailJobSchema.parse(data);
+  const queue = getEmailQueue();
+
+  const jobId = options?.jobId || data.idempotencyKey || undefined;
+
+  const job = await queue.add(data.template, data, {
+    jobId,
+    delay: options?.delay,
+    priority: options?.priority,
+  });
+
+  return {
+    success: true,
+    jobId: String(job.id),
+  };
+}
+```
+
+---
+
+## 3. Building a React Email design system (`packages/notification`)
+
+Email clients (Gmail, Apple Mail, Outlook desktop) do not support modern CSS frameworks reliably. Tailwind CSS classes in emails require a build-time inliner or can behave inconsistently across clients, whereas **explicit inline `React.CSSProperties` objects** backed by a shared token file work everywhere predictably.
+
+![Type-Safe Template Registry and Shared Design System](/images/blog/react-email-template-registry.svg)
+
+*Figure 2: `EMAIL_TEMPLATE_REGISTRY` maps every `EmailTemplate` key to a React component accepting `EmailTemplatePropsMap[K]`, built on shared inline-styled primitives.*
+
+### Shared tokens and inline styles (`templates/components/styles.ts`)
+
+All colors, font stacks, and primitive styles live in `packages/notification/src/templates/components/styles.ts`:
+
+```ts
+import type * as React from "react";
+
+export const emailTokens = {
+  colors: {
+    background: "#09090b",
+    card: "#18181b",
+    cardBorder: "#27272a",
+    divider: "#27272a",
+    primary: "#4f46e5",
+    primaryText: "#ffffff",
+    textPrimary: "#ffffff",
+    textSecondary: "#a1a1aa",
+    textMuted: "#71717a",
+    textSubtle: "#e4e4e7",
+    link: "#818cf8",
+    codeBackground: "#27272a",
+  },
+  fonts: {
+    sans: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif',
+    mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+  },
+} as const;
+
+export const emailStyles: Record<string, React.CSSProperties> = {
+  main: {
+    backgroundColor: emailTokens.colors.background,
+    fontFamily: emailTokens.fonts.sans,
+    color: emailTokens.colors.textPrimary,
+    padding: "40px 0",
+  },
+  container: {
+    margin: "0 auto",
+    maxWidth: "560px",
+    padding: "0 20px",
+  },
+  card: {
+    backgroundColor: emailTokens.colors.card,
+    border: `1px solid ${emailTokens.colors.cardBorder}`,
+    borderRadius: "16px",
+    padding: "36px",
+  },
+  button: {
+    backgroundColor: emailTokens.colors.primary,
+    borderRadius: "8px",
+    color: emailTokens.colors.primaryText,
+    fontSize: "14px",
+    fontWeight: "600",
+    textDecoration: "none",
+    textAlign: "center",
+    display: "inline-block",
+    padding: "12px 28px",
+  },
+  // ... title, paragraph, divider, link, subtleText, footerNote
+};
+```
+
+### Shared layout shell (`templates/components/layout.tsx`)
+
+Every template wraps its body in `<EmailLayout>`, which renders `<Html>`, `<Head>`, `<Preview>` (the inbox snippet text), `<EmailHeader />`, the card `<Section>`, and `<EmailFooter />` (including a copy-paste fallback URL when buttons are blocked by corporate email scanners):
+
+```tsx
+import {
+  Body,
+  Container,
+  Head,
+  Html,
+  Preview,
+  Section,
+} from "@react-email/components";
+
+import { EmailFooter } from "./footer";
+import { EmailHeader } from "./header";
+import { emailStyles } from "./styles";
+
+import type * as React from "react";
+
+export interface EmailLayoutProps {
+  preview: string;
+  brandName?: string;
+  footerDisclaimer?: string;
+  actionUrl?: string;
+  fallbackUrl?: string;
+  copyright?: string;
+  children: React.ReactNode;
+}
+
+export function EmailLayout({
+  preview,
+  brandName,
+  footerDisclaimer,
+  actionUrl,
+  fallbackUrl,
+  copyright,
+  children,
+}: EmailLayoutProps) {
+  const resolvedActionUrl = actionUrl ?? fallbackUrl;
+
+  return (
+    <Html>
+      <Head />
+      <Preview>{preview}</Preview>
+      <Body style={emailStyles.main}>
+        <Container style={emailStyles.container}>
+          <EmailHeader brandName={brandName} />
+          <Section style={emailStyles.card}>
+            {children}
+            <EmailFooter
+              footerDisclaimer={footerDisclaimer}
+              actionUrl={resolvedActionUrl}
+              copyright={copyright}
+            />
+          </Section>
+        </Container>
+      </Body>
+    </Html>
+  );
+}
+```
+
+### Concrete templates: `MagicLinkEmail` & `OrderConfirmationEmail`
+
+Notice how clean individual templates become when they import their props type directly from `@hono-commerce/queue` and compose `<EmailLayout>` and `<EmailButton>`:
+
+```tsx
+// packages/notification/src/templates/magic-link.tsx
+import { Heading, Text } from "@react-email/components";
+
+import { EmailButton, EmailLayout, emailStyles } from "./components";
+
+import type { MagicLinkEmailProps } from "@hono-commerce/queue";
+
+export function MagicLinkEmail({
+  actionUrl,
+  expiresInMinutes = 10,
+}: MagicLinkEmailProps) {
+  return (
+    <EmailLayout
+      preview="Your secure sign-in link for Hono Commerce"
+      actionUrl={actionUrl}
+      footerDisclaimer="If you didn't request this email, you can safely ignore it."
+    >
+      <Heading style={emailStyles.title}>Sign In to Your Account</Heading>
+      <Text style={emailStyles.paragraph}>
+        Click the button below to sign in to your Hono Commerce store. This link
+        is valid for {expiresInMinutes} minutes and can only be used once.
+      </Text>
+      <EmailButton href={actionUrl}>Sign In to Hono Commerce</EmailButton>
+    </EmailLayout>
+  );
+}
+
+export default MagicLinkEmail;
+```
+
+And for receipts (`order-confirmation.tsx`), notice two production details:
+1. Money is stored and passed as **integer cents** (`totalInCents`, `priceInCents`)—never floats—and formatted only at render time via a cached `Map<string, Intl.NumberFormat>`.
+2. `export default OrderConfirmationEmail` is included so React Email's dev previewer can render templates standalone if needed.
+
+```tsx
+const formatters = new Map<string, Intl.NumberFormat>();
+
+function formatMoney(cents: number, currency = "USD") {
+  let formatter = formatters.get(currency);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+    });
+    formatters.set(currency, formatter);
+  }
+  return formatter.format(cents / 100);
+}
+```
+
+---
+
+## 4. The generic template registry & concurrent HTML + plaintext rendering
+
+Instead of a giant `if/else` or `switch` inside `packages/notification`, `packages/notification/src/templates/index.ts` uses a **mapped type registry**:
+
+```ts
+import { render } from "@react-email/render";
+import * as React from "react";
+
+import type {
+  EmailTemplate,
+  EmailTemplatePropsMap,
+} from "@hono-commerce/queue";
+
+const EMAIL_TEMPLATE_REGISTRY: {
+  [K in EmailTemplate]: React.ComponentType<EmailTemplatePropsMap[K]>;
+} = {
+  "magic-link": MagicLinkEmail,
+  "tenant-invitation": InvitationEmail,
+  "order-confirmation": OrderConfirmationEmail,
+  "order-shipped": OrderShippedEmail,
+  "order-refunded": OrderRefundedEmail,
+  "system-alert": SystemAlertEmail,
+  "chat-digest": ChatDigestEmail,
+};
+
+export async function renderEmailTemplate<T extends EmailTemplate>(
+  template: T,
+  props: EmailTemplatePropsMap[T],
+): Promise<{ html: string; text: string }> {
+  const Component = EMAIL_TEMPLATE_REGISTRY[template] as React.ComponentType<
+    EmailTemplatePropsMap[T]
+  >;
+
+  if (!Component) {
+    throw new Error(`Unsupported email template: ${String(template)}`);
+  }
+
+  const element = React.createElement(Component, props);
+
+  // Render HTML and plaintext concurrently for 2x throughput
+  const [html, text] = await Promise.all([
+    render(element),
+    render(element, { plainText: true }),
+  ]);
+
+  return { html, text };
+}
+```
+
+Why this pattern is so effective:
+- **Exhaustiveness at compile time:** If you add a new template to `EmailTemplateSchema`, TypeScript immediately refuses to compile `EMAIL_TEMPLATE_REGISTRY` until you register its React component.
+- **Concurrent HTML + plaintext:** Always send both `html` and `text` in multipart MIME emails. Email clients on smartwatches, screen readers, and strict corporate spam filters rely on the `text/plain` part, and `Promise.all` renders both in parallel.
+- **Worker-side narrowing (`apps/worker/src/renderers/email.ts`):** When `EmailWorker` receives a generic `EmailJobData` union from BullMQ, a `switch (data.template)` narrows `data.template` and `data.props` together so `renderEmailTemplate(data.template, data.props)` type-checks cleanly without casts.
+
+---
+
+## 5. Multi-transport delivery: Console, SMTP (Mailpit), and Resend
+
+Production code should never have `if (isDev) ... else ...` scattered around call sites. Instead, `apps/worker/src/transports/index.ts` centralizes transport selection behind a pure, unit-testable `resolveEmailTransport()` function:
+
+```ts
+export type ResolvedEmailTransport = "smtp" | "resend" | "console";
+
+export interface EmailTransportConfig {
+  EMAIL_TRANSPORT: "auto" | "smtp" | "resend" | "console";
+  NODE_ENV: "development" | "production" | "test";
+  SMTP_URL?: string;
+  SMTP_HOST?: string;
+  RESEND_API_KEY?: string;
+}
+
+export function resolveEmailTransport(
+  config: EmailTransportConfig = env,
+): ResolvedEmailTransport {
+  if (config.EMAIL_TRANSPORT === "console") return "console";
+  if (config.EMAIL_TRANSPORT === "smtp") return "smtp";
+  if (config.EMAIL_TRANSPORT === "resend") return "resend";
+
+  if (config.SMTP_URL || config.SMTP_HOST) {
+    return "smtp";
+  }
+
+  if (config.NODE_ENV === "development" || !config.RESEND_API_KEY) {
+    return "console";
+  }
+
+  return "resend";
+}
+```
+
+This precedence order solves three real-world workflows cleanly:
+
+1. **Zero-config local dev:** With no SMTP or Resend keys set, `EMAIL_TRANSPORT="auto"` falls back to **`console`**, printing the recipient, subject, template name, magic-link OTP code, and clickable ANSI-underlined `actionUrl` directly to the terminal (`apps/worker/src/transports/console.ts`).
+2. **Local Docker inbox (Mailpit) & E2E tests:** Setting `SMTP_HOST=127.0.0.1` (and `SMTP_PORT=1025`) automatically selects **`smtp`**, even if a `RESEND_API_KEY` happens to be in `.env`. That means E2E tests never accidentally send real emails over Resend.
+3. **Production:** Setting `NODE_ENV=production` and `RESEND_API_KEY=...` (without SMTP overrides) routes to **`resend`**, or keeps **`smtp`** if you use Postmark/SES/SendGrid SMTP credentials.
+
+### Caching the Nodemailer transporter safely
+
+In `apps/worker/src/transports/smtp.ts`, creating a new `nodemailer.createTransport(...)` on every email wastes TCP/TLS handshakes. Caching a singleton keyed by the SMTP config string reuses the transporter while still picking up config changes in tests:
+
+```ts
+let smtpTransporter: Transporter | null = null;
+let cachedTransportKey: string | null = null;
+
+function getTransportConfigKey(): string {
+  return [
+    env.SMTP_URL ?? "",
+    env.SMTP_HOST ?? "",
+    String(env.SMTP_PORT),
+    String(env.SMTP_SECURE),
+    env.SMTP_USER ?? "",
+    env.SMTP_PASS ?? "",
+  ].join(":");
+}
+
+export function getSmtpTransporter(): Transporter {
+  if (!env.SMTP_URL && !env.SMTP_HOST) {
+    throw new Error("Configure SMTP_URL or SMTP_HOST for SMTP email delivery.");
+  }
+
+  const key = getTransportConfigKey();
+  if (!smtpTransporter || cachedTransportKey !== key) {
+    smtpTransporter = env.SMTP_URL
+      ? nodemailer.createTransport(env.SMTP_URL)
+      : nodemailer.createTransport({
+          host: env.SMTP_HOST,
+          port: env.SMTP_PORT,
+          secure: env.SMTP_SECURE,
+          ...(env.SMTP_USER && env.SMTP_PASS
+            ? {
+                auth: {
+                  user: env.SMTP_USER,
+                  pass: env.SMTP_PASS,
+                },
+              }
+            : {}),
+        });
+    cachedTransportKey = key;
+  }
+
+  return smtpTransporter;
+}
+```
+
+### Throwing on provider error so BullMQ retries
+
+In `apps/worker/src/transports/resend.ts`, notice that Resend's SDK returns `{ data, error }` rather than throwing by default. Explicitly throwing `new Error(...)` when `error` is present is **essential**—without it, BullMQ thinks the job succeeded and never triggers exponential backoff retries:
+
+```ts
+const { data, error } = await client.emails.send({
+  from: env.EMAIL_FROM,
+  to: [to],
+  subject,
+  html,
+  text,
+});
+
+if (error) {
+  throw new Error(`Resend email delivery failed: ${error.message}`);
+}
+```
+
+---
+
+## 6. The `EmailWorker` consumer (`apps/worker/src/consumers/email.ts`)
+
+With rendering and transport cleanly abstracted, the BullMQ worker itself stays tiny and focused:
+
+```ts
+import {
+  createRedisConnection,
+  type EmailJobData,
+  QueueName,
+} from "@hono-commerce/queue";
+import { type Job, Worker } from "bullmq";
+
+import { renderJobEmail } from "../renderers/email";
+import { dispatchEmail } from "../transports";
+
+export function createEmailWorker(): Worker<EmailJobData> {
+  const worker = new Worker<EmailJobData>(
+    QueueName.EMAILS,
+    async (job: Job<EmailJobData>) => {
+      console.log(
+        `[Worker:Email] Processing job ${job.id} (${job.data.template}) for ${job.data.to}`,
+      );
+
+      const { html, text } = await renderJobEmail(job.data);
+      await dispatchEmail({ data: job.data, html, text });
+
+      return { delivered: true, recipient: job.data.to };
+    },
+    {
+      connection: createRedisConnection(),
+      concurrency: 5,
+    },
+  );
+
+  worker.on("completed", (job) => {
+    console.log(`[Worker:Email] Job ${job.id} completed successfully`);
+  });
+
+  worker.on("failed", (job, err) => {
+    console.error(`[Worker:Email] Job ${job?.id} failed with error:`, err);
+  });
+
+  return worker;
+}
+```
+
+---
+
+## 7. Testing the full email pipeline (Unit + Mailpit SMTP Integration)
+
+A reliable email system is tested at three levels:
+
+1. **Template rendering unit tests (`packages/notification/src/templates/index.unit.test.ts`):** Verify that every template renders both `html` and `text` with expected dynamic values (links, currency totals, unread counts).
+2. **Transport resolution unit tests (`apps/worker/src/transports/index.unit.test.ts`):** Verify `resolveEmailTransport()` across `auto`, `smtp`, `resend`, and `console` combinations without touching any network.
+3. **End-to-end worker + SMTP integration tests (`apps/worker/src/consumers/email.integration.test.ts`):** Enqueue a real job via `enqueueEmail()`, run `createEmailWorker()` against Redis and a local Mailpit SMTP server, and assert the delivered email arrives in the inbox with the exact `actionUrl`:
+
+```ts
+it("renders magic-link email and delivers it over SMTP to the local inbox", async () => {
+  const worker = createEmailWorker();
+
+  try {
+    const recipient = `e2e-${crypto.randomUUID().slice(0, 8)}@example.com`;
+    const magicUrl = "http://localtest.me:3112/verify?token=integration-tok";
+    const queued = await enqueueEmail({
+      to: recipient,
+      subject: "Integration Magic Link",
+      template: "magic-link",
+      props: {
+        actionUrl: magicUrl,
+        expiresInMinutes: 15,
+      },
+    });
+
+    expect(queued.success).toBe(true);
+
+    const delivered = await waitForEmail({
+      to: recipient,
+      subjectIncludes: "Integration Magic Link",
+    });
+    expect(extractActionUrlFromEmail(delivered)).toBe(magicUrl);
+  } finally {
+    await worker.close();
+  }
+});
+```
+
+---
+
+## 8. Blueprint checklist for a new Node.js project
+
+When building transactional email in a new Node.js / TypeScript application:
+
+1. **Model every template in a Zod discriminated union** (`EmailTemplateSchema` + `EmailTemplatePropsMap`) and validate at the `enqueueEmail()` boundary.
+2. **Keep rendering inside the worker**, not the API—enqueue small JSON payloads and render `html` + `text` concurrently with `Promise.all`.
+3. **Use an exhaustive mapped registry** (`EMAIL_TEMPLATE_REGISTRY`) so missing components fail `tsc --noEmit` at build time.
+4. **Stick to inline `React.CSSProperties` + design tokens** in shared layout primitives (`EmailLayout`, `EmailHeader`, `EmailFooter`, `EmailButton`) for reliable rendering across Gmail and Outlook.
+5. **Centralize transport resolution** (`console` $\to$ `smtp` $\to$ `resend`) so local dev and E2E tests work against Mailpit without ever leaking to production providers.
+6. **Throw explicitly on provider SDK errors** (like Resend's `{ error }`) so BullMQ triggers retries and retains failed jobs for inspection.

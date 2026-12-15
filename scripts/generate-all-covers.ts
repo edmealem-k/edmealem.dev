@@ -40,6 +40,23 @@ const covers: CoverConfig[] = [
       { name: "PostgreSQL", color: "#336791", svg: SVGS.postgresql },
     ],
   },
+  {
+    slug: "transactional-emails-react-email-nodejs",
+    category: "Email Engineering & TypeScript",
+    title: "Transactional Emails with React Email",
+    subtitle: "Type-safe templates, Zod contracts, BullMQ workers, and multi-transport delivery in Node.js.",
+    tags: ["React Email", "Node.js", "TypeScript", "BullMQ"],
+    accentColor: "#6366f1", // Indigo
+    techIcons: [
+      {
+        name: "React Email",
+        color: "#61DAFB",
+        svg: `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#61DAFB" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>`,
+      },
+      { name: "Node.js", color: "#5FA04E", svg: SVGS.nodejs },
+      { name: "TypeScript", color: "#3178C6", svg: SVGS.typescript },
+    ],
+  },
 ];
 
 async function main() {
