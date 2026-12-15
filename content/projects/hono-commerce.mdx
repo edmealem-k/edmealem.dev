@@ -1,10 +1,10 @@
 ---
 title: "hono-commerce"
 slug: "hono-commerce"
-tagline: "A multi-tenant e-commerce platform built with TypeScript"
+tagline: "Multi-tenant SaaS commerce monorepo built with Next.js 16, Hono RPC, Drizzle ORM, PostgreSQL, BullMQ, and Socket.io"
 summary: "Multi-tenant SaaS commerce platform built as an enterprise monorepo with Next.js 16 and Hono RPC. Features tenant-scoped PostgreSQL isolation with Drizzle ORM, asynchronous Redis BullMQ worker pipelines, and isolated AWS S3 storage."
 category: "Full-stack / SaaS"
-status: "In development"
+status: "Active development"
 featured: true
 order: 2
 tags: ["TypeScript", "Next.js 16", "Hono RPC", "Bun", "PostgreSQL", "Drizzle ORM", "Redis", "BullMQ"]
@@ -12,79 +12,62 @@ coverImage: "/images/projects/hono-commerce.webp"
 repositoryUrl: "https://github.com/edmealem-k/hono-commerce"
 liveUrl: null
 published: true
+relatedPosts: ["multi-tenant-saas-architecture", "reliable-background-jobs-nodejs", "transactional-emails-react-email-nodejs", "multi-channel-notifications-nodejs"]
 ---
 
-*A multi-tenant e-commerce platform built with modern TypeScript tools.*
+**hono-commerce** is a multi-tenant SaaS commerce platform engineered as a Turborepo monorepo. Each merchant store operates on its own subdomain with isolated catalog, orders, Stripe Connect payouts, S3 media assets, real-time support chat, and background job pipelines—while sharing a single end-to-end type-safe TypeScript codebase.
 
-## Overview
+![Hono Commerce 5-App Monorepo Architecture](/images/projects/hono-commerce-architecture.svg)
 
-hono-commerce is a personal engineering project I'm building to explore how a multi-tenant commerce application can be structured across a storefront, an administrative dashboard, an API, and background services.
+*Figure 1: Five cooperating runtime applications (`storefront`, `dashboard`, `api`, `worker`, `realtime`) backed by seven shared workspace packages.*
 
-The project brings together technologies I use for full-stack development while giving me space to work through problems that arise beyond a simple CRUD application: tenant-aware permissions, data ownership, service boundaries, file storage, asynchronous work, and maintainable database design.
+---
 
-The platform is **under active development**. I use it as an evolving architecture and implementation project, rather than presenting it as a fully launched production e-commerce service.
+## Monorepo topology
 
-## Why I started it
+| Workspace | Stack | Responsibility |
+|---|---|---|
+| `apps/storefront` | Next.js 16 App Router | Subdomain-routed customer storefronts, cart, Stripe Checkout, and customer portal |
+| `apps/dashboard` | Next.js 16 App Router | Merchant workspace (`/(tenant)`), superadmin (`/(admin)`), and Bull-Board queue UI |
+| `apps/api` | Hono v4 on Bun | Vertical-slice REST API, Better Auth, Stripe webhooks, and exported `AppType` for Hono RPC |
+| `apps/worker` | BullMQ + `ioredis` | Durable background consumers for Stripe webhooks, React Email, S3 cleanup, chat digests, and notification fan-out |
+| `apps/realtime` | Socket.io + Redis Adapter | Cookie-authenticated WebSocket server subscribed to Redis Pub/Sub (`hc:realtime:events`) |
+| `packages/db` | Drizzle ORM + PostgreSQL | Multi-tenant schemas, composite foreign keys, and migrations |
+| `packages/auth` | Better Auth | Session management, JWT invitations, and role-based `hasPermission()` |
+| `packages/queue` | BullMQ + Zod | Decoupled typed publishers (`publishers/*`), job unions (`jobs/*`), and Redis connection factories |
+| `packages/notification` | React Email | Shared email layout/templates and `notifyUser` / `notifyTenant` / `notifySystem` dispatchers |
+| `packages/types` & `packages/env` | Zod + `@t3-oss/env` | Shared request schemas (reused by backend `zValidator` and frontend `react-hook-form`) and validated env |
 
-Commerce applications touch many connected workflows. A single user action may involve authorization, data validation, a database update, an external service, and a background task. In a multi-tenant product, all of those operations also need to respect the organization or workspace that owns the data.
+---
 
-I wanted a project where I could design those boundaries intentionally and learn from implementing them.
+## Core architectural patterns
 
-## Technology stack
+### 1. End-to-end type-safe Hono RPC (zero manual DTOs)
 
-- **Language and runtime:** TypeScript, Bun.
-- **Frontend:** Next.js and React.
-- **API:** Hono, with typed client/API integration patterns.
-- **Database:** PostgreSQL with Drizzle ORM.
-- **Authentication:** Better Auth in shared authentication infrastructure.
-- **Asynchronous processing:** Redis, BullMQ, dedicated worker application.
-- **Storage workflows:** S3-based file upload and lifecycle-related operations.
-- **Project organization:** Multi-application monorepo with reusable packages.
+`apps/api` chains all vertical-slice domain routers under `/api/v1` and exports `export type AppType = typeof routes`. Frontend apps instantiate `hc<AppType>(...)` and infer response types directly via `InferResponseType<typeof api....$get, 200>`, eliminating manual API route dictionaries and duplicated response interfaces.
 
-## Architecture and design
+Every endpoint returns a standardized discriminated envelope (`ok({ data, message })`, `paginated({ data, meta })`, `fail({ error, code, issues })`) and validates inputs with `validated(target, schema)`.
 
-The codebase is organized around applications and shared packages. The frontend applications cover different responsibilities, while shared code centralizes cross-cutting concerns such as data models, authentication, types, and queue integration.
+### 2. Multi-tenant isolation in PostgreSQL & Hono
 
-Typical architectural responsibilities include:
+Tenant isolation is enforced across three layers:
+- **Middleware chain:** `requireAuth()` $\to$ `requireTenantContext()` (verifies active tenant + active `tenantMember` row) $\to$ `requirePermission()` (`owner` / `member` / `admin` / `staff`).
+- **Database constraints:** Tenant-owned tables include `tenantId` plus composite unique indexes (e.g. `(tenant_id, handle)`) and composite foreign keys (e.g. `product_category_tenant_fk` on `(tenantId, categoryId)`) so cross-tenant links are impossible even at the SQL engine level.
+- **S3 key isolation:** Private files are stored under `tenants/${tenantId}/${category}/${timestamp}-${uuid}-${fileName}` with `IfNoneMatch: "*"` on presigned uploads and short-lived signed read URLs.
 
-- Separating user-facing storefront experiences from administrative workflows.
-- Exposing backend functionality through a dedicated Hono API.
-- Representing organization membership and permissions explicitly.
-- Designing tenant-scoped operations to avoid accidental cross-organization access.
-- Using background workers for work that does not belong in the critical request path.
-- Keeping database queries, validation, and domain behavior organized for maintainability.
+### 3. Fast webhook ingestion & guarded BullMQ workers
 
-## Engineering focus
+Inbound Stripe webhooks (`apps/api/src/modules/webhooks/handlers/receive-stripe-webhook.ts`) verify the raw-body signature with `constructEventAsync`, enqueue the validated payload to BullMQ with `jobId: event.id`, and return `200 OK` in under 20ms.
 
-### Tenant-aware access control
+In `apps/worker/src/consumers/stripe-webhook.ts`, state transitions use **guarded atomic SQL updates** (`WHERE stripe_session_id = $1 AND status = 'pending_payment' RETURNING ...`), ensuring Stripe redeliveries and queue retries are harmless no-ops by construction.
 
-A core concern is ensuring that a user can access only the resources permitted within their current organization or tenant. This requires more than checking whether a user is logged in: requests must establish tenant context, resolve membership, enforce permissions, and scope data operations accordingly.
+### 4. Transactional emails, notifications, and Socket.io real-time
 
-### Type-safe API contracts
+- **React Email (`packages/notification`):** Type-safe `EMAIL_TEMPLATE_REGISTRY` maps every template key to a React Email component and renders HTML + plaintext concurrently via `Promise.all`, routed across Console, SMTP (Mailpit), and Resend.
+- **Multi-channel fan-out:** `notifyTenant()` enqueues a BullMQ fan-out job that checks `notificationPreference`, batch-inserts `notification` rows with `.onConflictDoNothing()`, enqueues emails, and publishes `notification:created` to Redis Pub/Sub (`hc:realtime:events`) for `apps/realtime`.
 
-I use TypeScript and Hono to make API interactions easier to reason about across the frontend and backend. Validation, response shapes, and clear boundaries help prevent integration mistakes as the project grows.
+---
 
-### File-upload lifecycle
+## Quality gates & testing pyramid
 
-The repository includes upload-session and confirmation concepts around S3-style storage workflows. I use this area to think about permission checks, incomplete uploads, status transitions, cleanup, and how to avoid leaving inconsistent application records.
-
-### Background processing
-
-The project includes a worker/queue architecture built around BullMQ and Redis. A reliable background task needs more than an enqueue call: retry behavior, deduplication/idempotency, failure visibility, and recovery all matter.
-
-## Current status and next steps
-
-hono-commerce is still being developed and refined. My near-term focus is on completing coherent business flows, hardening authorization and transaction boundaries, improving test coverage, and validating behavior through real application scenarios.
-
-## What I'm learning
-
-The most useful part of the project is treating backend features as connected systems rather than isolated endpoints. Authentication decisions influence query design, queue semantics influence data consistency, and seemingly simple actions like an upload confirmation raise questions about concurrency and recovery.
-
-Working through these tradeoffs is why I continue investing in the project.
-
-## Explore the project
-
-- **Source:** private during active development — no public source link at this time.
-- **Demo:** [TODO: insert a real public demonstration only after one is available].
-- **Screenshots:** [TODO: provide genuine screenshots of working flows].
-- **Technical notes:** [TODO: link related blog articles after publication].
+The monorepo enforces zero `any` and zero `unknown` via Oxlint (`typescript/no-explicit-any`, `typescript/no-restricted-types`), formatting via `oxfmt`, typechecking via `turbo run check-types`, and a multi-layer Vitest + Playwright test suite (unit tests for pure domain helpers, real PostgreSQL + Redis + Mailpit integration tests, and end-to-end browser flows).

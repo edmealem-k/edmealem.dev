@@ -47,7 +47,8 @@ describe("Projects Content System", () => {
     expect(project).not.toBeNull();
     expect(project?.name).toBe("hono-commerce");
     expect(project?.category).toBe("Full-stack / SaaS");
-    expect(project?.content).toContain("hono-commerce is a personal engineering project");
+    expect(project?.content).toContain("multi-tenant SaaS commerce platform");
+    expect(project?.relatedPosts).toContain("multi-tenant-saas-architecture");
   });
 
   it("returns null for unknown project slug", () => {
