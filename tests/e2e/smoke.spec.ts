@@ -82,7 +82,7 @@ test.describe("Site Smoke & Route Tests", () => {
   });
 
   test("blog detail page renders article and reading time", async ({ page }) => {
-    await page.goto("/blog/tenant-isolation-in-saas");
+    await page.goto("/blog/multi-tenant-saas-architecture");
     await expect(page.locator("h1").first()).toContainText(
       "Multi-Tenant SaaS Architecture: A Practical Guide to Tenant Isolation"
     );

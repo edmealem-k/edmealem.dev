@@ -1,0 +1,596 @@
+---
+title: "Multi-Tenant SaaS Architecture: A Practical Guide to Tenant Isolation"
+slug: "multi-tenant-saas-architecture"
+description: "A code-rich blueprint for multi-tenant SaaS isolation in TypeScript, Hono, Drizzle ORM, and PostgreSQL—covering tenant modeling, composite foreign keys, 3-stage auth/tenant/RBAC middleware, S3 key isolation, and queue context propagation."
+date: "2026-12-13"
+updatedAt: "2026-12-15"
+author: "edmealem"
+tags: ["TypeScript", "PostgreSQL", "SaaS", "Security", "Architecture"]
+featured: true
+published: true
+coverImage: "/images/blog/tenant-isolation-placeholder.webp"
+coverImageAlt: "Tenant boundaries represented across application and data layers"
+relatedPosts: ["reliable-background-jobs-nodejs", "transactional-emails-react-email-nodejs"]
+---
+
+A multi-tenant application lets one running product serve multiple customers while keeping each customer's people, data, configuration, and usage within the right boundary. That sounds like a database problem. It is really an end-to-end application design problem.
+
+A `tenant_id` column is useful, but it does not protect anything by itself. Isolation depends on how the application identifies a tenant, proves the caller belongs to it, authorizes an action, scopes the final data operation, and carries that same boundary through object storage, caches, and background jobs.
+
+This guide uses [Hono Commerce](https://github.com/edmealem-k/hono-commerce)—a TypeScript multi-tenant commerce monorepo built with Hono, Drizzle ORM, PostgreSQL, Better Auth, BullMQ, and S3—as a concrete reference. Every code snippet below comes from its actual schema, middleware, storage, and queue layers (with optional defense-in-depth patterns like PostgreSQL Row-Level Security explicitly called out as optional).
+
+---
+
+## 1. Threat model and explicit invariants
+
+Start with a simple threat model: assume a caller can tamper with every client-controlled value—a tenant slug, tenant UUID, resource ID, `Host` header, query parameter, request body, or presigned URL. Also assume requests can race, workers can retry, and platform admins need a distinct, auditable support path.
+
+In Hono Commerce, pooled multi-tenancy rests on seven invariants:
+
+1. **A tenant identifier selects a possible tenant; it never grants access to it.**
+2. **Authentication, tenant membership, and RBAC permissions are evaluated separately** in fail-closed Hono middlewares.
+3. **Every tenant-owned table carries `tenantId`** with composite indexes and composite foreign keys (`(tenant_id, ...)`).
+4. **Every read, update, and delete scopes by `tenantId`** from verified server context—never trusting a bare resource `id` alone.
+5. **Object storage keys are prefixed by `tenants/${tenantId}/...`** and served through short-lived signed URLs.
+6. **Tenant context follows data into BullMQ jobs** (`tenantId` in Zod job schemas) or is re-derived from authoritative DB rows.
+7. **Missing, suspended, or ambiguous context fails closed** (`401` / `403` / `404`) and never falls back to "all tenants."
+
+---
+
+## 2. Choosing an isolation model
+
+![Diagram comparing pooled, bridge, and silo tenant isolation models](/images/blog/tenant-isolation-models.svg)
+
+*Figure 1: Pool, bridge, and silo isolation models described in the [AWS SaaS Lens](https://docs.aws.amazon.com/wellarchitected/latest/saas-lens/silo-pool-and-bridge-models.html).*
+
+| Model | Shape | Advantages | Costs & Risks |
+|---|---|---|---|
+| **Pooled** | Shared API, workers, and PostgreSQL with `tenant_id` on rows | Lowest operational cost, fast onboarding, simple migrations | Application + DB constraints must enforce every boundary; noisy-neighbor risk |
+| **Siloed** | Dedicated database, schema, or stack per tenant | Strong blast-radius separation; per-tenant backup/restore & region | Provisioning, connection pooling, and migration fan-out complexity |
+| **Bridge / Hybrid** | Shared control plane with selected isolated tiers or storage | Supports enterprise compliance without isolating every small tenant | Routing complexity; must track where each tenant lives |
+
+Hono Commerce uses a **pooled** PostgreSQL and BullMQ model with strict schema-level composite constraints and isolated S3 key prefixes (`tenants/{tenantId}/...`).
+
+---
+
+## 3. Modeling users, tenants, and memberships separately
+
+A user account should be separate from a tenant membership so one person can sign in once and belong to multiple stores with different roles (e.g., `owner` in Store A, `member` in Store B).
+
+In `packages/db/src/schema/tenant.ts`, `tenant` and `tenantMember` model this cleanly with explicit lifecycle enums (`active`, `suspended`, `maintenance` for tenants; `active`, `suspended` for memberships) and a unique composite index on `(tenantId, userId)`:
+
+```ts
+// packages/db/src/schema/tenant.ts
+export const tenantStatusEnum = pgEnum("tenant_status", [
+  "active",
+  "suspended",
+  "maintenance",
+]);
+
+export const tenantMemberRoleEnum = pgEnum("tenant_member_role", [
+  "owner",
+  "member",
+]);
+
+export const tenantMemberStatusEnum = pgEnum("tenant_member_status", [
+  "active",
+  "suspended",
+]);
+
+export const tenant = pgTable(
+  "tenant",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    logo: text("logo"),
+    status: tenantStatusEnum("status").default("active").notNull(),
+    stripeAccountId: text("stripe_account_id"),
+    // ...
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("tenant_stripe_account_uidx").on(table.stripeAccountId),
+  ],
+);
+
+export const tenantMember = pgTable(
+  "tenant_member",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenant.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    role: tenantMemberRoleEnum("role").default("member").notNull(),
+    status: tenantMemberStatusEnum("status").default("active").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("tenant_member_user_idx").on(table.tenantId, table.userId),
+    index("tenant_member_tenant_idx").on(table.tenantId),
+  ],
+);
+```
+
+---
+
+## 4. Enforcing tenant ownership in PostgreSQL (Composite FKs & Indexes)
+
+Putting `tenantId` on a table is only step one. A subtle cross-tenant bug happens when Tenant A creates a `product` and supplies Tenant B's `categoryId` in the request body. If `product.categoryId` only references `product_category(id)`, PostgreSQL accepts it!
+
+Hono Commerce prevents cross-tenant references **at the database engine level** in `packages/db/src/schema/product.ts` using **composite foreign keys** and **tenant-scoped unique indexes**:
+
+```ts
+// packages/db/src/schema/product.ts
+export const product = pgTable(
+  "product",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenant.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id"),
+    title: text("title").notNull(),
+    handle: text("handle").notNull(),
+    description: text("description"),
+    status: productStatusEnum("status").default("draft").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    // Prevents a product in Tenant A from referencing a category in Tenant B
+    foreignKey({
+      name: "product_category_tenant_fk",
+      columns: [table.tenantId, table.categoryId],
+      foreignColumns: [productCategory.tenantId, productCategory.id],
+    }).onDelete("restrict"),
+    // Allows different tenants to reuse the same product handle (e.g. "classic-tee")
+    uniqueIndex("product_handle_tenant_idx").on(table.tenantId, table.handle),
+    index("product_status_tenant_idx").on(table.tenantId, table.status),
+    index("product_category_idx").on(table.tenantId, table.categoryId),
+  ],
+);
+```
+
+This gives you two guarantees simultaneously:
+1. **Per-tenant uniqueness:** Store A and Store B can both have a product with `handle = "classic-tee"`.
+2. **Impossible cross-tenant links:** PostgreSQL rejects any insert or update where `(product.tenant_id, product.category_id)` does not match an existing `(tenant_id, id)` pair in `product_category`.
+
+---
+
+## 5. Resolving tenant context without trusting the selector
+
+![Tenant-aware request authorization flow](/images/blog/tenant-request-boundary.svg)
+
+*Figure 2: A tenant selector (URL param, header, or subdomain) only nominates a tenant. Trusted `TenantContext` is built on the server after identity, tenant status, and membership checks pass.*
+
+In `apps/api/src/lib/tenant/tenant-context.ts`, subdomain and header extraction strips ports, rejects reserved platform subdomains (`www`, `app`, `api`, `auth`, `admin`, `store` via `RESERVED_SUBDOMAIN_SET`), and returns `null` on unrecognized hosts:
+
+```ts
+// apps/api/src/lib/tenant/tenant-context.ts
+export function extractSubdomain(
+  host: string | null | undefined,
+  rootDomain = "localtest.me",
+): string | null {
+  if (!host) return null;
+
+  const hostname = host.split(":")[0]?.toLowerCase().trim() ?? "";
+  const rootHostname = rootDomain.split(":")[0]?.toLowerCase().trim() ?? "";
+  if (
+    !hostname ||
+    hostname === rootHostname ||
+    hostname === `www.${rootHostname}`
+  ) {
+    return null;
+  }
+
+  if (hostname.endsWith(`.${rootHostname}`)) {
+    const subdomain = hostname.slice(0, -(rootHostname.length + 1));
+    return RESERVED_SUBDOMAIN_SET.has(subdomain) ? null : subdomain;
+  }
+
+  return null;
+}
+
+export function extractTenantSlugFromHeaders(headers: Headers): string | null {
+  const explicitSlug =
+    headers.get("x-tenant-slug") || headers.get("x-org-slug");
+  if (explicitSlug && !RESERVED_SUBDOMAIN_SET.has(explicitSlug)) {
+    return explicitSlug;
+  }
+
+  const currentPath = headers.get("x-current-path");
+  if (currentPath) {
+    const segments = currentPath.split("/").filter(Boolean);
+    const tenantIdx = segments.findIndex(
+      (s) => s === "tenants" || s === "org" || s === "store",
+    );
+    if (tenantIdx !== -1) {
+      const slug = segments[tenantIdx + 1];
+      if (slug && !slug.startsWith("[")) return decodeURIComponent(slug);
+    }
+  }
+
+  const host = headers.get("x-forwarded-host") || headers.get("host");
+  return extractSubdomain(host);
+}
+```
+
+---
+
+## 6. Three-stage Hono middleware: Auth → Tenant → RBAC
+
+Authentication (`Who are you?`), tenant membership (`Do you belong to this store?`), and authorization (`May you perform this action?`) are separated into three composable Hono middlewares.
+
+![Three-Stage Tenant Middleware Chain in Hono](/images/blog/tenant-rbac-middleware.svg)
+
+*Figure 3: Each middleware fails closed and enriches Hono's typed `c.var` context (`user`, then `tenant`, then permission gate).*
+
+### Stage 1: `requireAuth()` (`apps/api/src/lib/auth/require-auth.ts`)
+
+Verifies the Better Auth session and rejects suspended or banned accounts before any tenant lookup runs:
+
+```ts
+export function requireAuth() {
+  return async (c: Context<AuthEnv>, next: Next) => {
+    const session = await auth.api.getSession({
+      headers: c.req.raw.headers,
+    });
+
+    if (!session?.user) {
+      return c.json(
+        fail({ error: "Authentication required", code: "UNAUTHORIZED" }),
+        401,
+      );
+    }
+
+    const user = session.user;
+    if (user.status !== "active" || user.banned) {
+      return c.json(
+        fail({
+          error: "Account is suspended or deactivated",
+          code: "ACCOUNT_SUSPENDED",
+        }),
+        403,
+      );
+    }
+
+    c.set("user", user);
+    c.set("session", session.session);
+    await next();
+  };
+}
+```
+
+### Stage 2: `requireTenantContext()` (`apps/api/src/lib/auth/require-tenant.ts`)
+
+Resolves the tenant by UUID or slug, enforces `tenantRecord.status === "active"` (unless the caller has `PLATFORM:SETTINGS`), checks `tenantMember` membership and `membership.status === "active"`, and attaches a verified `TenantContext` to `c.set("tenant", tenantContext)`:
+
+```ts
+export function requireTenantContext(paramKey = "tenantId") {
+  return async (c: Context<AuthEnv>, next: Next) => {
+    const user = c.get("user");
+    if (!user) {
+      return c.json(
+        fail({ error: "Authentication required", code: "UNAUTHORIZED" }),
+        401,
+      );
+    }
+
+    const identifier =
+      c.req.param(paramKey) ||
+      c.req.header("x-tenant-slug") ||
+      c.req.query("tenantId");
+
+    if (!identifier) {
+      return c.json(
+        fail({ error: "Tenant identifier required", code: "BAD_REQUEST" }),
+        400,
+      );
+    }
+
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        identifier,
+      );
+
+    const tenantRecord = await db.query.tenant.findFirst({
+      where: isUuid
+        ? (table, { eq }) => eq(table.id, identifier)
+        : (table, { eq }) => eq(table.slug, identifier),
+    });
+
+    const isPlatformAdmin = hasPermission(user, "PLATFORM:SETTINGS");
+
+    if (!tenantRecord) {
+      return c.json(
+        fail({ error: "Store not found", code: "TENANT_NOT_FOUND" }),
+        404,
+      );
+    }
+
+    if (tenantRecord.status !== "active" && !isPlatformAdmin) {
+      return c.json(
+        fail({
+          error: `Store is currently ${tenantRecord.status}`,
+          code: "TENANT_SUSPENDED",
+        }),
+        403,
+      );
+    }
+
+    if (isPlatformAdmin) {
+      c.set("tenant", {
+        tenantId: tenantRecord.id,
+        tenantSlug: tenantRecord.slug,
+        tenantName: tenantRecord.name,
+        tenantStatus: tenantRecord.status,
+        role: "owner",
+        memberStatus: "active",
+      });
+      await next();
+      return;
+    }
+
+    const membership = await db.query.tenantMember.findFirst({
+      where: (table, { and, eq }) =>
+        and(eq(table.tenantId, tenantRecord.id), eq(table.userId, user.id)),
+    });
+
+    if (!membership) {
+      return c.json(
+        fail({
+          error: "Forbidden: You are not a member of this store",
+          code: "FORBIDDEN",
+        }),
+        403,
+      );
+    }
+
+    if (membership.status !== "active") {
+      return c.json(
+        fail({
+          error: "Your membership in this store is suspended",
+          code: "MEMBERSHIP_SUSPENDED",
+        }),
+        403,
+      );
+    }
+
+    c.set("tenant", {
+      tenantId: tenantRecord.id,
+      tenantSlug: tenantRecord.slug,
+      tenantName: tenantRecord.name,
+      tenantStatus: tenantRecord.status,
+      role: membership.role,
+      memberStatus: membership.status,
+    });
+    await next();
+  };
+}
+```
+
+### Stage 3: `requirePermission(permission)` (`apps/api/src/lib/auth/require-permission.ts` & `packages/auth/src/permissions.ts`)
+
+Instead of fragile inline `if (user.role === "owner")` checks, `requirePermission` evaluates the **tenant membership role** (`tenantContext?.role || user.role`) against `ROLE_PERMISSIONS` via `hasPermission()`:
+
+```ts
+// apps/api/src/lib/auth/require-permission.ts
+export function requirePermission(permission: string) {
+  return async (
+    c: Context<{
+      Variables: { user?: SessionUser; tenant?: TenantContext };
+    }>,
+    next: Next,
+  ) => {
+    const user = c.get("user");
+    if (!user) {
+      return c.json(
+        fail({ error: "Authentication required", code: "UNAUTHORIZED" }),
+        401,
+      );
+    }
+
+    const tenantContext = c.get("tenant");
+    const evaluatedRole = tenantContext?.role || user.role;
+
+    const allowed = hasPermission(
+      {
+        id: user.id,
+        role: evaluatedRole,
+        permissions: Array.isArray(user.permissions)
+          ? user.permissions
+          : undefined,
+      },
+      permission,
+    );
+
+    if (!allowed) {
+      return c.json(
+        fail({
+          error: `Forbidden: missing permission '${permission}'`,
+          code: "FORBIDDEN",
+        }),
+        403,
+      );
+    }
+
+    await next();
+  };
+}
+```
+
+---
+
+## 7. Scoping the final database query (and optional RLS)
+
+Even after all three middlewares pass, **never query by `id` alone**. Always include `eq(table.tenantId, tenant.tenantId)` in the `WHERE` clause so a leaked or guessed UUID from another store returns `null` / `404`:
+
+```ts
+const tenant = c.get("tenant"); // guaranteed by requireTenantContext()
+
+const [updated] = await db
+  .update(product)
+  .set({ title: input.title, updatedAt: new Date() })
+  .where(
+    and(
+      eq(product.id, productId),
+      eq(product.tenantId, tenant.tenantId),
+    ),
+  )
+  .returning();
+
+if (!updated) {
+  return c.json(fail({ error: "Product not found", code: "NOT_FOUND" }), 404);
+}
+```
+
+> **Optional defense in depth (PostgreSQL RLS):** Hono Commerce enforces isolation in the application query layer + composite foreign keys. If your compliance requirements call for database-enforced Row-Level Security as a second safety net, enable RLS (`FORCE ROW LEVEL SECURITY`) and bind `app.tenant_id` transaction-locally:
+>
+> ```sql
+> ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+> ALTER TABLE orders FORCE ROW LEVEL SECURITY;
+>
+> CREATE POLICY orders_by_tenant ON orders
+> USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+> WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+> ```
+>
+> Always set it with `set_config('app.tenant_id', tenantId, true)` (`is_local = true`) inside a transaction so pooled connections never leak tenant state to the next request, and ensure the runtime DB role does not have `BYPASSRLS`.
+
+---
+
+## 8. Carrying tenant context into S3, caches, and BullMQ queues
+
+![Diagram showing tenant context carried through caches, object storage keys, and background jobs](/images/blog/tenant-context-everywhere.svg)
+
+*Figure 4: Tenant boundaries must travel with data across object storage, Redis caches, and background jobs.*
+
+### Caches and CDN responses
+
+Any cached value that varies by tenant must include the `tenantId` (plus role/locale/filter dimensions) in both TanStack Query keys and Redis cache keys:
+
+```ts
+const queryKey = ["tenant", tenantId, "orders", normalizedFilters];
+const cacheKey = `tenant:${tenantId}:order:${orderId}`;
+```
+
+A cache key is not an authorization check—always authorize before returning protected cached data, and ensure tenant-specific responses are never cached under a shared public CDN URL.
+
+### Object storage & presigned URLs (`apps/api/src/lib/s3/*`)
+
+Never store permanent public URLs for private tenant assets or KYC documents, and never accept a client-supplied S3 key. Generate keys on the server with `generateTenantS3Key` and issue short-lived signed URLs after verifying `tenantId` ownership in PostgreSQL:
+
+```ts
+// apps/api/src/lib/s3/s3-key.ts
+export function generateTenantS3Key({
+  tenantId,
+  category,
+  fileName,
+}: {
+  tenantId: string;
+  category: StorageFolder;
+  fileName: string;
+}): string {
+  const timestamp = Date.now();
+  const cleanName = sanitizeFileName(fileName) || "file";
+
+  return `tenants/${tenantId}/${category}/${timestamp}-${randomUUID()}-${cleanName}`;
+}
+```
+
+When issuing presigned `PUT` URLs in `s3-signed-url.ts`, `IfNoneMatch: "*"` also prevents overwriting an existing object at the same key.
+
+### Background jobs & BullMQ (`packages/queue` & `apps/worker`)
+
+Every tenant-scoped BullMQ job schema (`StorageCleanupJobSchema`, `ChatDigestJobSchema`, `TenantNotificationFanoutPayloadSchema`, `EmailJobSchema`) carries `tenantId` explicitly—and when a webhook payload (like Stripe `charge.dispute.*`) arrives *without* a `tenantId`, the worker derives it from the authoritative `order` row rather than trusting unverified metadata:
+
+```ts
+// packages/queue/src/jobs/storage.ts
+export const StorageCleanupJobSchema = z.object({
+  jobType: z.literal("storage-cleanup"),
+  tenantId: z.string().uuid(),
+  fileId: z.string().uuid(),
+  s3Key: z.string().min(1),
+  idempotencyKey: z.string().min(1),
+});
+```
+
+And in `apps/worker/src/consumers/storage.ts`, the worker still scopes its final `UPDATE` by **both** `fileId` and `tenantId`:
+
+```ts
+await db
+  .update(fileAsset)
+  .set({ status: "purged", purgedAt: new Date() })
+  .where(
+    and(
+      eq(fileAsset.id, fileId),
+      eq(fileAsset.tenantId, tenantId),
+      eq(fileAsset.status, "delete_pending"),
+    ),
+  );
+```
+
+---
+
+## 9. Tenant lifecycle & noisy neighbors
+
+Tenant isolation also covers lifecycle transitions and shared-resource availability:
+
+- **Provisioning:** Create the `tenant` and its initial `owner` `tenantMember` row in a single PostgreSQL transaction, then trigger welcome emails/notifications *after* commit so non-critical side effects never roll back store creation.
+- **Suspension & revocation:** `requireTenantContext()` rejects `tenant.status !== "active"` (`403 TENANT_SUSPENDED`) and `membership.status !== "active"` (`403 MEMBERSHIP_SUSPENDED`). Background jobs (like `chat-digest`) re-check live participant/user status at execution time.
+- **Offboarding & deletion:** Inventory DB rows (cascaded via `onDelete: "cascade"`), S3 prefixes (`tenants/${tenantId}/`—always with the trailing slash so `tenants/acme` never matches `tenants/acme-west`), queued BullMQ jobs, and Redis cache keys.
+- **Noisy neighbors:** One store shouldn't exhaust Redis, PostgreSQL, or worker concurrency for everyone else. Layer IP, user, and tenant rate limits, and monitor queue age and active jobs per tenant.
+
+---
+
+## 10. Testing isolation with adversarial cases
+
+Positive tests prove a tenant can access its own resources; adversarial tests prove it cannot cross into another tenant's boundary:
+
+| Scenario | Expected result |
+|---|---|
+| Tenant A member requests Tenant A product | Allowed when `hasPermission` passes |
+| Tenant A member requests Tenant B `productId` | `403 FORBIDDEN` (middleware) or `404 NOT_FOUND` (scoped query) |
+| Tenant A product insert supplies Tenant B `categoryId` | Rejected by PostgreSQL composite FK `product_category_tenant_fk` |
+| User belongs to Tenant A (`owner`) and Tenant B (`member`) | Each request evaluates only the active tenant's membership role |
+| Suspended tenant or suspended membership makes a request | Denied (`403 TENANT_SUSPENDED` / `403 MEMBERSHIP_SUSPENDED`) |
+| Spoofed `Host: admin.localtest.me` or `x-tenant-slug: api` | `extractSubdomain` / `extractTenantSlugFromHeaders` returns `null` |
+| `StorageCleanupWorker` receives mismatched `(tenantId, fileId)` | Updates 0 rows |
+| Platform operator performs cross-tenant support access | Allowed only via `PLATFORM:SETTINGS` with explicit `tenantId` binding |
+
+---
+
+## 11. Common mistakes to review for
+
+- **Using tenant IDs as permissions.** A UUID or slug only selects a tenant; membership and `hasPermission` prove access.
+- **Filtering only in middleware.** The final Drizzle query (`eq(table.tenantId, tenant.tenantId)`) still needs to prove ownership.
+- **Global uniqueness for tenant-local values.** Handles and SKUs must use composite unique indexes (`(tenant_id, handle)`).
+- **Checking a parent row but not related rows.** Enforce `(tenant_id, foreign_id)` composite foreign keys in PostgreSQL.
+- **Forgetting secondary systems.** S3 keys, Redis caches, BullMQ payloads, webhooks, and exports all need explicit tenant boundaries.
+
+---
+
+## 12. Blueprint checklist
+
+1. **Separate `user`, `tenant`, and `tenant_member`** with a unique `(tenant_id, user_id)` index and explicit lifecycle status enums.
+2. **Add `tenant_id` + composite indexes + composite foreign keys** `(tenant_id, foreign_id)` on every tenant-owned table.
+3. **Chain `requireAuth()` $\to$ `requireTenantContext()` $\to$ `requirePermission()`** on every tenant API route.
+4. **Scope every Drizzle `SELECT` / `UPDATE` / `DELETE`** with `eq(table.tenantId, tenant.tenantId)`.
+5. **Prefix S3 keys with `tenants/${tenantId}/...`** and serve private files only via short-lived signed URLs.
+6. **Include `tenantId` in all BullMQ job schemas** and scope worker mutations by `tenantId`.
+7. **Write adversarial cross-tenant integration tests** to verify the boundary stays closed as features grow.

@@ -63,12 +63,12 @@ describe("Blog Content System", () => {
 
     const slugs = posts.map((p) => p.slug);
     expect(new Set(slugs).size).toBe(slugs.length); // Slug uniqueness
-    expect(slugs).toContain("tenant-isolation-in-saas");
+    expect(slugs).toContain("multi-tenant-saas-architecture");
     expect(slugs).toContain("reliable-background-jobs-nodejs");
   });
 
   it("calculates reading time from prose", () => {
-    const post = getPostBySlug("tenant-isolation-in-saas");
+    const post = getPostBySlug("multi-tenant-saas-architecture");
     expect(post).not.toBeNull();
     expect(post?.readingTime).toBeDefined();
     expect(post?.readingTime).toMatch(/\d+ min read/);
