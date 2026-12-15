@@ -125,22 +125,28 @@ const components = {
     </li>
   ),
   table: ({ children, ...props }: React.TableHTMLAttributes<HTMLTableElement>) => (
-    <div className="my-6 overflow-x-auto rounded-lg border dark:border-zinc-800 border-zinc-200 dark:bg-zinc-950/40 bg-white">
-      <table className="w-full border-collapse text-left text-sm md:text-base" {...props}>
+    <div
+      tabIndex={0}
+      className="my-6 w-full max-w-full overflow-x-auto rounded-lg border dark:border-zinc-800 border-zinc-200 dark:bg-zinc-950/40 bg-white focus:outline-none focus:ring-2 focus:ring-zinc-500/40"
+    >
+      <table className="w-max min-w-full border-collapse text-left text-sm md:text-base" {...props}>
         {children}
       </table>
     </div>
   ),
   th: ({ children, ...props }: React.ThHTMLAttributes<HTMLTableCellElement>) => (
     <th
-      className="border-b dark:border-zinc-700 border-zinc-200 p-3 font-semibold dark:bg-zinc-800/70 bg-zinc-100 dark:text-zinc-100 text-zinc-900"
+      className="whitespace-nowrap border-b dark:border-zinc-700 border-zinc-200 px-4 py-3 font-semibold dark:bg-zinc-800/70 bg-zinc-100 dark:text-zinc-100 text-zinc-900"
       {...props}
     >
       {children}
     </th>
   ),
   td: ({ children, ...props }: React.TdHTMLAttributes<HTMLTableCellElement>) => (
-    <td className="border-b dark:border-zinc-800/50 border-zinc-100 p-3 dark:text-zinc-300 text-zinc-700" {...props}>
+    <td
+      className="max-w-[44ch] border-b dark:border-zinc-800/50 border-zinc-100 px-4 py-3 align-top dark:text-zinc-300 text-zinc-700"
+      {...props}
+    >
       {children}
     </td>
   ),
