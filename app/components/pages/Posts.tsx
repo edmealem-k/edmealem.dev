@@ -15,30 +15,33 @@ export default function Posts() {
   return (
     <section>
       {posts.length > 0 ? (
-        <div className="flex flex-col lg:max-w-[950px] max-w-full lg:gap-y-8 gap-y-12 mb-12">
-          {posts.map((post) => (
+        <div className="flex flex-col gap-6 md:gap-8 mb-20">
+          {posts.map((post, index) => (
             <article key={post._id}>
               <Link
                 href={`/blog/${post.slug}`}
-                className="flex lg:flex-row flex-col lg:items-center items-start gap-8 dark:bg-primary-bg bg-secondary-bg p-6 rounded-lg border dark:border-zinc-800 border-zinc-200 group"
+                className="group relative flex flex-col md:flex-row items-stretch gap-6 md:gap-8 rounded-2xl border dark:border-zinc-800/80 border-zinc-200/90 dark:bg-zinc-900/30 bg-zinc-50/50 p-4 sm:p-5 md:p-6 transition-all duration-300 hover:dark:border-zinc-700 hover:border-zinc-300 hover:dark:bg-zinc-900/60 hover:bg-zinc-100/60 shadow-sm"
               >
-                <div className="relative lg:w-[450px] lg:h-52 w-full h-56 overflow-clip">
+                <div className="relative w-full md:w-[320px] lg:w-[380px] shrink-0 aspect-video rounded-xl overflow-hidden border dark:border-zinc-800 border-zinc-200 dark:bg-zinc-950 bg-zinc-100">
                   <Image
                     src={post.coverImage?.image || fallbackImage}
-                    className="dark:bg-zinc-800 bg-zinc-100 rounded-md object-cover group-hover:scale-125 duration-300"
+                    className="object-cover transition-transform duration-500 ease-out group-hover:scale-105"
                     alt={post.coverImage?.alt || post.title}
                     fill
-                    sizes="(max-width: 1024px) 100vw, 450px"
+                    sizes="(max-width: 768px) 100vw, 380px"
+                    priority={index < 2}
                   />
                 </div>
-                <div className="max-w-lg">
-                  <h2 className="max-w-sm text-2xl font-semibold tracking-tight mb-4">
-                    {post.title}
-                  </h2>
-                  <p className="dark:text-zinc-400 text-zinc-600 text-[0.95rem]">
-                    {post.description}
-                  </p>
-                  <div className="flex items-center gap-x-4 mt-3 text-sm">
+                <div className="flex flex-col justify-between flex-1 min-w-0 py-1">
+                  <div>
+                    <h2 className="font-incognito text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 group-hover:text-tertiary-color dark:group-hover:text-primary-color transition-colors mb-3">
+                      {post.title}
+                    </h2>
+                    <p className="text-sm sm:text-base leading-relaxed dark:text-zinc-400 text-zinc-600 line-clamp-3">
+                      {post.description}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-4 pt-3 text-sm dark:text-zinc-400 text-zinc-500">
                     <div className="flex items-center gap-x-2">
                       <HiCalendar />
                       <time dateTime={post.date || post._createdAt}>
