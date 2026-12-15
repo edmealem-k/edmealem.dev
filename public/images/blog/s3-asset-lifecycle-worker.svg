@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" role="img" aria-labelledby="title desc">
+  <title id="title">FileAsset Lifecycle State Machine and BullMQ Storage Cleanup Worker</title>
+  <desc id="desc">fileAsset transitions from pending_upload to signed, uploaded_unlinked, and linked. Abandoned uploads past uploadExpiresAt are caught by runStorageExpirySweep every 5 minutes, moved to delete_pending, and purged from S3 by StorageCleanupWorker with 5 exponential retries.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111827"/>
+      <stop offset="1" stop-color="#090d16"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#34d399"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#fbbf24"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="470" rx="28" fill="url(#bg)"/>
+  <text x="40" y="52" fill="#f3f6fb" font-family="Arial, sans-serif" font-size="25" font-weight="700">fileAsset State Machine &amp; BullMQ Cleanup Sweep</text>
+  <text x="40" y="80" fill="#9aa9bc" font-family="Arial, sans-serif" font-size="15">Abandoned presigned uploads and explicit deletes converge on delete_pending → S3 DeleteObject → purged.</text>
+
+  <g font-family="Arial, sans-serif">
+    <!-- Happy path row -->
+    <rect x="36" y="128" width="180" height="86" rx="14" fill="#131c2e" stroke="#3b82f6"/>
+    <text x="54" y="162" fill="#93c5fd" font-size="13" font-weight="700">pending_upload</text>
+    <text x="54" y="186" fill="#9aa9bc" font-size="12">DB row + attempt created</text>
+
+    <path d="M216 171h42" stroke="#34d399" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <rect x="264" y="128" width="180" height="86" rx="14" fill="#131c2e" stroke="#8b5cf6"/>
+    <text x="282" y="162" fill="#c4b5fd" font-size="13" font-weight="700">signed</text>
+    <text x="282" y="186" fill="#9aa9bc" font-size="12">Presigned PUT issued</text>
+
+    <path d="M444 171h42" stroke="#34d399" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <rect x="492" y="128" width="200" height="86" rx="14" fill="#0f1b24" stroke="#10b981"/>
+    <text x="510" y="162" fill="#34d399" font-size="13" font-weight="700">uploaded_unlinked</text>
+    <text x="510" y="186" fill="#cbd5e1" font-size="12">HeadObject verified</text>
+
+    <path d="M692 171h42" stroke="#34d399" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <rect x="740" y="128" width="180" height="86" rx="14" fill="#0d211c" stroke="#10b981"/>
+    <text x="758" y="162" fill="#34d399" font-size="13" font-weight="700">linked</text>
+    <text x="758" y="186" fill="#cbd5e1" font-size="12">Attached via fileAssetLink</text>
+
+    <!-- Expiry sweep & delete paths down to delete_pending -->
+    <path d="M126 214v48h228v24" fill="none" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow-amber)"/>
+    <path d="M354 214v72" fill="none" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow-amber)"/>
+    <path d="M830 214v48H520v24" fill="none" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow-amber)"/>
+
+    <rect x="64" y="232" width="260" height="30" rx="8" fill="#1c1917" stroke="#f59e0b"/>
+    <text x="78" y="252" fill="#fbbf24" font-size="11" font-weight="700">5m Sweep: uploadExpiresAt &lt;= now()</text>
+
+    <rect x="680" y="232" width="230" height="30" rx="8" fill="#1c1917" stroke="#f59e0b"/>
+    <text x="694" y="252" fill="#fbbf24" font-size="11" font-weight="700">DELETE /files/:fileId</text>
+
+    <!-- Bottom cleanup row -->
+    <rect x="260" y="292" width="280" height="100" rx="16" fill="#1c1917" stroke="#f59e0b"/>
+    <text x="280" y="324" fill="#fbbf24" font-size="14" font-weight="700">delete_pending</text>
+    <text x="280" y="348" fill="#d6d3d1" font-size="12">Enqueues BullMQ storage-cleanup</text>
+    <text x="280" y="368" fill="#d6d3d1" font-size="11">idempotencyKey: storage-expiry/delete</text>
+
+    <path d="M540 342h56" stroke="#34d399" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <rect x="602" y="292" width="290" height="100" rx="16" fill="#1f1830" stroke="#8b5cf6"/>
+    <text x="622" y="324" fill="#c4b5fd" font-size="14" font-weight="700">StorageCleanupWorker</text>
+    <text x="622" y="348" fill="#cbd5e1" font-size="12">1. deleteS3Object(s3Key)</text>
+    <text x="622" y="368" fill="#cbd5e1" font-size="12">2. 5 attempts · exp backoff 5s</text>
+
+    <path d="M892 342h56" stroke="#34d399" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <rect x="954" y="292" width="210" height="100" rx="16" fill="#0d211c" stroke="#10b981"/>
+    <text x="974" y="324" fill="#34d399" font-size="14" font-weight="700">purged</text>
+    <text x="974" y="348" fill="#cbd5e1" font-size="12">WHERE status = delete_pending</text>
+    <text x="974" y="368" fill="#cbd5e1" font-size="12">purgedAt = now()</text>
+  </g>
+</svg>

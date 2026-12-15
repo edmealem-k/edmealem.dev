@@ -1,0 +1,325 @@
+---
+title: "End-to-End S3 File Storage in Node.js: Presigned URLs, State Machines, React Hooks, and BullMQ Cleanup"
+slug: "s3-file-storage-lifecycle-nodejs"
+description: "A full-stack blueprint for multi-tenant S3 file management in Node.js, Hono, PostgreSQL, React, and BullMQ—covering presigned PUT/GET URLs, If-None-Match overwrite protection, HeadObject verification, React upload/preview hooks, and automated expiry sweeps."
+date: "2026-12-17"
+updatedAt: null
+author: "edmealem"
+tags: ["AWS S3", "Node.js", "TypeScript", "PostgreSQL", "BullMQ"]
+featured: true
+published: true
+coverImage: "/images/blog/s3-file-storage-lifecycle-nodejs.webp"
+coverImageAlt: "End-to-End S3 Storage in Node.js cover card with AWS S3, PostgreSQL, and BullMQ badges"
+relatedPosts: ["multi-tenant-saas-architecture", "reliable-background-jobs-nodejs"]
+---
+
+Uploading files through a Node.js API server is an easy way to saturate memory, block event loops, and hit reverse-proxy payload limits. On the other hand, handing out naive presigned S3 URLs without tracking state in PostgreSQL creates a different mess:
+
+- Orphaned S3 objects when a user closes the browser mid-upload.
+- Clients lying about file size or MIME type, or overwriting someone else's key.
+- Permanent public S3 URLs saved in the database for private KYC or invoice documents.
+- Broken deletes where a database row disappears while the S3 object stays in the bucket forever.
+
+This guide documents the complete end-to-end S3 storage lifecycle in [Hono Commerce](https://github.com/edmealem-k/hono-commerce)—from the PostgreSQL `fileAsset` state machine, to Hono presigned upload/verification/preview endpoints, to React client hooks (`useFileUpload`, `useS3Url`), to the BullMQ `StorageCleanupWorker` and 5-minute expiry sweep.
+
+> **Companion guides:** This article builds on [Multi-Tenant SaaS Architecture](/blog/multi-tenant-saas-architecture) (for tenant-prefixed S3 keys and RBAC) and [Reliable Background Jobs in Node.js with BullMQ](/blog/reliable-background-jobs-nodejs) (for the cleanup worker).
+
+---
+
+## 1. The full-stack upload & verification flow
+
+Never proxy file bytes through your API server, and never trust the client to tell you an upload succeeded without checking S3.
+
+![Direct-to-S3 Upload and Server Verification Flow](/images/blog/s3-upload-verification-flow.svg)
+
+*Figure 1: Five-stage lifecycle from upload session creation (`POST /upload-url`) through direct browser-to-S3 `PUT`, `HeadObjectCommand` verification (`POST /uploads/:uploadId/confirm`), resource linking, and short-lived signed reads.*
+
+---
+
+## 2. PostgreSQL state machine (`packages/db/src/schema/files.ts`)
+
+Every file in S3 is backed by an authoritative `file_asset` row and one or more `file_upload_attempt` audit rows. Notice that **storage folder** (`products`, `kyc`, `avatars`, `chat`, `documents`) is modeled separately from **linked business resource** (`tenant`, `product`, `user`, `kyc`, `chat`, `document`), and `s3Key` is stored—never a permanent public URL:
+
+```ts
+// packages/db/src/schema/files.ts
+export const fileStorageFolderEnum = pgEnum("file_storage_category", [
+  "products",
+  "kyc",
+  "avatars",
+  "chat",
+  "documents",
+]);
+
+export const fileAssetStatusEnum = pgEnum("file_asset_status", [
+  "pending_upload",
+  "signed",
+  "uploaded_unlinked",
+  "linked",
+  "upload_failed",
+  "expired",
+  "delete_pending",
+  "purged",
+]);
+
+export const fileAsset = pgTable("file_asset", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id")
+    .notNull()
+    .references(() => tenant.id, { onDelete: "cascade" }),
+  s3Key: text("s3_key").notNull(),
+  originalName: text("original_name").notNull(),
+  contentType: text("content_type").notNull(),
+  expectedSize: integer("expected_size").notNull(),
+  actualSize: integer("actual_size"),
+  category: fileStorageFolderEnum("category").notNull(),
+  visibility: fileStorageVisibilityEnum("visibility")
+    .default("private")
+    .notNull(),
+  status: fileAssetStatusEnum("status").default("pending_upload").notNull(),
+  uploadedByUserId: uuid("uploaded_by_user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "restrict" }),
+  uploadExpiresAt: timestamp("upload_expires_at").notNull(),
+  uploadedAt: timestamp("uploaded_at"),
+  verifiedAt: timestamp("verified_at"),
+  purgedAt: timestamp("purged_at"),
+  lastStorageError: text("last_storage_error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at")
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+});
+```
+
+---
+
+## 3. S3 key generation & presigned URL helpers (`apps/api/src/lib/s3/*`)
+
+### Tenant-isolated keys (`s3-key.ts`)
+
+Clients only provide `fileName` and `category`. The server sanitizes the filename, prefixes it with `tenants/${tenantId}/${category}/`, and injects a timestamp + `randomUUID()` so collisions are impossible:
+
+```ts
+// apps/api/src/lib/s3/s3-key.ts
+export function sanitizeFileName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, "-")
+    .replace(/-+/g, "-");
+}
+
+export function generateTenantS3Key({
+  tenantId,
+  category,
+  fileName,
+}: {
+  tenantId: string;
+  category: StorageFolder;
+  fileName: string;
+}): string {
+  const timestamp = Date.now();
+  const cleanName = sanitizeFileName(fileName) || "file";
+
+  return `tenants/${tenantId}/${category}/${timestamp}-${randomUUID()}-${cleanName}`;
+}
+```
+
+### Presigned `PUT` with `IfNoneMatch: "*"`, `GET`, `HEAD`, and `DELETE` (`s3-signed-url.ts`)
+
+Adding `IfNoneMatch: "*"` to `PutObjectCommand` instructs S3 to reject the upload if an object already exists at that key—guaranteeing write-once semantics:
+
+```ts
+// apps/api/src/lib/s3/s3-signed-url.ts
+export async function getUploadPresignedUrl({
+  s3Key,
+  contentType,
+  expiresIn = DEFAULT_UPLOAD_EXPIRY_SECONDS,
+}: {
+  s3Key: string;
+  contentType: string;
+  expiresIn?: number;
+}): Promise<{ uploadUrl: string; s3Key: string } | null> {
+  const bucket = env.AWS_S3_BUCKET_NAME;
+  if (!bucket) return null;
+
+  const client = getS3Client();
+  const command = new PutObjectCommand({
+    Bucket: bucket,
+    Key: s3Key,
+    ContentType: contentType,
+    IfNoneMatch: "*",
+  });
+
+  const uploadUrl = await getSignedUrl(client, command, { expiresIn });
+  return { uploadUrl, s3Key };
+}
+
+export async function headS3Object(s3Key: string): Promise<{
+  contentLength: number;
+  contentType: string | null;
+}> {
+  const result = await getS3Client().send(
+    new HeadObjectCommand({
+      Bucket: env.AWS_S3_BUCKET_NAME,
+      Key: s3Key,
+    }),
+  );
+
+  return {
+    contentLength: result.ContentLength ?? 0,
+    contentType:
+      result.ContentType?.split(";")[0]?.trim().toLowerCase() ?? null,
+  };
+}
+```
+
+---
+
+## 4. Hono API endpoints (`apps/api/src/modules/storage/`)
+
+`storage.routes.ts` mounts all seven storage operations behind `requireAuth()`, `requireTenantContext()`, and granular `STORAGE:*` permissions:
+
+```ts
+// apps/api/src/modules/storage/storage.routes.ts
+export const storageRouter = new Hono<TenantEnv>()
+  .use("*", requireAuth())
+  .use("*", requireTenantContext())
+  .post("/upload-url", requirePermission("STORAGE:UPLOAD"), ...createUploadSessionHandler)
+  .post("/uploads/:uploadId/confirm", requirePermission("STORAGE:UPLOAD"), ...confirmUploadHandler)
+  .post("/uploads/fail", requirePermission("STORAGE:UPLOAD"), ...reportUploadFailureHandler)
+  .get("/preview-url", requirePermission("STORAGE:READ"), ...getPreviewUrlHandler)
+  .post("/files/:fileId/links", requirePermission("STORAGE:MANAGE"), ...attachFileHandler)
+  .delete("/files/:fileId/links", requirePermission("STORAGE:MANAGE"), ...detachFileHandler)
+  .delete("/files/:fileId", requirePermission("STORAGE:MANAGE"), ...deleteFileHandler);
+```
+
+### Step A: Create upload session (`create-upload-session.ts`)
+
+1. Enforce `env.S3_MAX_FILE_SIZE_BYTES` (`413 FILE_TOO_LARGE`).
+2. Enforce elevated `STORAGE:MANAGE` permission when uploading sensitive `kyc` or `documents` folders.
+3. Atomically insert `fileAsset` (`pending_upload`) + `fileUploadAttempt` (`requested`) in `db.transaction(...)`.
+4. Sign the `PutObjectCommand` URL; if signing fails, mark `fileAsset` as `upload_failed`; otherwise transition both to `signed` and return `{ uploadId, fileId, s3Key, uploadUrl, expiresAt, headers }`.
+
+### Step B: Confirm upload with `HeadObjectCommand` (`confirm-upload.ts`)
+
+Never blindly trust `POST /uploads/:uploadId/confirm`. The handler:
+1. Returns `200` idempotently if `attempt.status === "confirmed"`.
+2. Rejects expired attempts (`410 UPLOAD_EXPIRED`) and non-`signed` attempts (`409 UPLOAD_NOT_READY`).
+3. Calls `headS3Object(record.s3Key)` to verify the object actually landed in S3, and checks that `actualSize` and `contentType` match what was declared—before marking `fileAsset.status = "uploaded_unlinked"`.
+
+### Step C: Authorized preview URLs (`get-preview-url.ts`)
+
+Before issuing a short-lived `GetObjectCommand` signed URL, `getPreviewUrlHandler` verifies:
+- `fileAsset` belongs to `tenantContext.tenantId` and is `uploaded_unlinked` or `linked`.
+- If `linked`, the caller must supply `resourceType` + `resourceId` matching an active `fileAssetLink` row (`403 FILE_LINK_NOT_FOUND` otherwise).
+- Sensitive `kyc` / `documents` files require `STORAGE:MANAGE`.
+
+### Step D: Safe deletion (`delete-file.ts`)
+
+If a file is still attached via `fileAssetLink` and `?permanent=true` wasn't passed, the API returns `409 FILE_STILL_LINKED`. Otherwise, it marks `fileAsset.status = "delete_pending"` inside a DB transaction and enqueues a `storage-cleanup` BullMQ job with `idempotencyKey: storage-delete:${tenantId}:${fileId}`, returning `202 Accepted`.
+
+---
+
+## 5. Frontend React hooks (`packages/ui/src/shared/file/`)
+
+### Upload hook (`use-file-upload.ts`)
+
+`useFileUpload` encapsulates client-side size/accept validation, optional image compression (`prepareFile`), `AbortController` cancellation, and the 3-step protocol:
+
+1. `client.createUploadSession(...)` $\to$ receives `uploadUrl` and required headers (`Content-Type`, `If-None-Match: "*"`).
+2. Direct `fetch(session.uploadUrl, { method: "PUT", body: file, headers: session.headers })` straight to S3.
+3. `client.confirmUpload(session.uploadId)` on success—or `client.reportUploadFailure(session.uploadId, reason)` in `catch` if the S3 `PUT` or confirmation fails!
+
+### Lazy signed preview hook (`use-s3-url.ts`)
+
+Components never store or hardcode S3 URLs. They pass `s3Key` to `useS3Url(s3Key, getReadSignedUrl)`, which resolves a fresh presigned `GET` URL on demand with cancellation protection:
+
+```ts
+// packages/ui/src/shared/file/use-s3-url.ts
+export function useS3Url(
+  s3Key: string | undefined | null,
+  getReadSignedUrl?: (key: string) => Promise<string | null>,
+): S3UrlState {
+  // Returns { url, isLoading, error }
+  // Passes through http(s):// and blob: URLs directly;
+  // calls getReadSignedUrl(s3Key) for private tenant S3 keys.
+}
+```
+
+---
+
+## 6. BullMQ cleanup worker & 5-minute expiry sweep (`apps/worker/src/consumers/storage.ts`)
+
+Even with `report-upload-failure`, users close laptop lids mid-upload. To prevent orphan objects and stale `pending_upload` / `signed` rows from accumulating, `apps/worker/src/index.ts` runs `runStorageExpirySweep()` on boot and every **5 minutes** via `setInterval`:
+
+![fileAsset State Machine and BullMQ Cleanup Sweep](/images/blog/s3-asset-lifecycle-worker.svg)
+
+*Figure 2: Both explicit deletes and expired upload sessions transition to `delete_pending`, then `StorageCleanupWorker` deletes the S3 object (5 retries, 5s exponential backoff) and marks the row `purged`.*
+
+```ts
+// apps/worker/src/consumers/storage.ts
+export function createStorageCleanupWorker(): Worker<StorageCleanupJobData> {
+  return new Worker<StorageCleanupJobData>(
+    QueueName.STORAGE_CLEANUP,
+    async (job: Job<StorageCleanupJobData>) => {
+      const { tenantId, fileId, s3Key } = job.data;
+      await deleteS3Object(s3Key);
+      await db
+        .update(fileAsset)
+        .set({ status: "purged", purgedAt: new Date() })
+        .where(
+          and(
+            eq(fileAsset.id, fileId),
+            eq(fileAsset.tenantId, tenantId),
+            eq(fileAsset.status, "delete_pending"),
+          ),
+        );
+      return { fileId };
+    },
+    { connection: createRedisConnection() },
+  );
+}
+
+export async function runStorageExpirySweep(): Promise<number> {
+  const expired = await db.query.fileAsset.findMany({
+    columns: { id: true, tenantId: true, s3Key: true },
+    where: (table, { and, inArray, lte }) =>
+      and(
+        inArray(table.status, ["pending_upload", "signed"]),
+        lte(table.uploadExpiresAt, new Date()),
+      ),
+  });
+
+  for (const file of expired) {
+    await db
+      .update(fileAsset)
+      .set({ status: "delete_pending", lastStorageError: "UPLOAD_EXPIRED" })
+      .where(
+        and(
+          eq(fileAsset.id, file.id),
+          inArray(fileAsset.status, ["pending_upload", "signed"]),
+        ),
+      );
+    await enqueueStorageCleanup({
+      jobType: "storage-cleanup",
+      tenantId: file.tenantId,
+      fileId: file.id,
+      s3Key: file.s3Key,
+      idempotencyKey: `storage-expiry:${file.tenantId}:${file.id}`,
+    });
+  }
+
+  return expired.length;
+}
+```
+
+---
+
+## 7. Blueprint checklist
+
+1. **Store `s3Key` in PostgreSQL, never permanent public URLs**, and prefix all keys with `tenants/${tenantId}/${category}/...`.
+2. **Use `IfNoneMatch: "*"` on presigned `PutObjectCommand` URLs** so upload sessions are strictly write-once.
+3. **Verify uploads server-side with `HeadObjectCommand`** before marking a file ready (`uploaded_unlinked`).
+4. **Authorize every read against `tenantId`, `fileAssetLink`, and RBAC** before issuing short-lived `GetObjectCommand` URLs.
+5. **Run a periodic expiry sweep + BullMQ cleanup worker** (`delete_pending` $\to$ `DeleteObjectCommand` $\to$ `purged`) so abandoned uploads and deletes never leak bucket storage.

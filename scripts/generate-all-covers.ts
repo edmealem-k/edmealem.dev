@@ -74,6 +74,23 @@ const covers: CoverConfig[] = [
       { name: "PostgreSQL", color: "#336791", svg: SVGS.postgresql },
     ],
   },
+  {
+    slug: "s3-file-storage-lifecycle-nodejs",
+    category: "Cloud Storage & Full-Stack Systems",
+    title: "End-to-End S3 Storage in Node.js",
+    subtitle: "Presigned PUT/GET URLs, PostgreSQL state machines, React upload hooks, and BullMQ cleanup workers.",
+    tags: ["AWS S3", "Node.js", "TypeScript", "BullMQ"],
+    accentColor: "#f59e0b", // Amber
+    techIcons: [
+      {
+        name: "AWS S3",
+        color: "#F59E0B",
+        svg: `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#F59E0B" stroke-width="1.8"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`,
+      },
+      { name: "PostgreSQL", color: "#336791", svg: SVGS.postgresql },
+      { name: "BullMQ", color: "#F43F5E", svg: SVGS.bullmq },
+    ],
+  },
 ];
 
 async function main() {

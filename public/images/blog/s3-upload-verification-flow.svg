@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" role="img" aria-labelledby="title desc">
+  <title id="title">End-to-End Direct-to-S3 Presigned Upload and Verification Flow</title>
+  <desc id="desc">The React client calls useFileUpload to request a presigned upload URL from Hono API, uploads directly to S3 with If-None-Match: *, confirms the upload via HeadObjectCommand size and MIME checks, attaches the file to a business resource, and resolves short-lived signed read URLs via useS3Url.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111827"/>
+      <stop offset="1" stop-color="#090d16"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#34d399"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#60a5fa"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="540" rx="28" fill="url(#bg)"/>
+  <text x="40" y="52" fill="#f3f6fb" font-family="Arial, sans-serif" font-size="25" font-weight="700">Direct-to-S3 Upload &amp; Server Verification Flow</text>
+  <text x="40" y="80" fill="#9aa9bc" font-family="Arial, sans-serif" font-size="15">Bytes never proxy through the API server; PostgreSQL and HeadObjectCommand enforce ownership, size, and MIME integrity.</text>
+
+  <g font-family="Arial, sans-serif">
+    <!-- Step 1: Request Session -->
+    <rect x="30" y="120" width="215" height="280" rx="16" fill="#131c2e" stroke="#3b82f6"/>
+    <text x="48" y="150" fill="#93c5fd" font-size="12" font-weight="700" letter-spacing="1">1. UPLOAD SESSION</text>
+    <text x="48" y="178" fill="#eef3fa" font-size="15" font-weight="700">POST /upload-url</text>
+    <text x="48" y="206" fill="#cbd5e1" font-size="12">• Validate size &amp; MIME</text>
+    <text x="48" y="228" fill="#cbd5e1" font-size="12">• RBAC for kyc/docs</text>
+    <text x="48" y="250" fill="#cbd5e1" font-size="12">• Key: tenants/{id}/...</text>
+    <text x="48" y="272" fill="#cbd5e1" font-size="12">• Insert fileAsset</text>
+    <text x="48" y="290" fill="#cbd5e1" font-size="12">  (status: signed)</text>
+    <text x="48" y="326" fill="#34d399" font-size="11">Returns presigned PUT</text>
+    <text x="48" y="344" fill="#34d399" font-size="11">+ If-None-Match: *</text>
+
+    <path d="M245 260h34" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+    <!-- Step 2: Direct PUT -->
+    <rect x="285" y="120" width="210" height="280" rx="16" fill="#1f1830" stroke="#8b5cf6"/>
+    <text x="303" y="150" fill="#c4b5fd" font-size="12" font-weight="700" letter-spacing="1">2. DIRECT S3 PUT</text>
+    <text x="303" y="178" fill="#eef3fa" font-size="15" font-weight="700">useFileUpload()</text>
+    <text x="303" y="206" fill="#cbd5e1" font-size="12">• Browser PUTs bytes</text>
+    <text x="303" y="224" fill="#cbd5e1" font-size="12">  straight to AWS S3</text>
+    <text x="303" y="248" fill="#cbd5e1" font-size="12">• Progress + AbortRef</text>
+    <text x="303" y="272" fill="#cbd5e1" font-size="12">• If-None-Match: *</text>
+    <text x="303" y="290" fill="#cbd5e1" font-size="12">  blocks key overwrites</text>
+    <text x="303" y="326" fill="#fbbf24" font-size="11">On failure →</text>
+    <text x="303" y="344" fill="#fbbf24" font-size="11">POST /uploads/fail</text>
+
+    <path d="M495 260h34" stroke="#34d399" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- Step 3: Confirm -->
+    <rect x="535" y="120" width="215" height="280" rx="16" fill="#0f1b24" stroke="#10b981"/>
+    <text x="553" y="150" fill="#34d399" font-size="12" font-weight="700" letter-spacing="1">3. VERIFY &amp; CONFIRM</text>
+    <text x="553" y="178" fill="#eef3fa" font-size="15" font-weight="700">POST /confirm</text>
+    <text x="553" y="206" fill="#cbd5e1" font-size="12">• Check expiry window</text>
+    <text x="553" y="228" fill="#cbd5e1" font-size="12">• S3 HeadObjectCommand</text>
+    <text x="553" y="250" fill="#cbd5e1" font-size="12">• Verify actualSize &amp;</text>
+    <text x="553" y="268" fill="#cbd5e1" font-size="12">  contentType match</text>
+    <text x="553" y="294" fill="#34d399" font-size="12" font-weight="700">status: uploaded_unlinked</text>
+    <text x="553" y="326" fill="#9aa9bc" font-size="11">Idempotent if already</text>
+    <text x="553" y="344" fill="#9aa9bc" font-size="11">confirmed (returns 200)</text>
+
+    <path d="M750 260h34" stroke="#34d399" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- Step 4: Link -->
+    <rect x="790" y="120" width="185" height="280" rx="16" fill="#131c2e" stroke="#34445e"/>
+    <text x="808" y="150" fill="#93c5fd" font-size="12" font-weight="700" letter-spacing="1">4. ATTACH LINK</text>
+    <text x="808" y="178" fill="#eef3fa" font-size="15" font-weight="700">POST /links</text>
+    <text x="808" y="206" fill="#cbd5e1" font-size="12">• Insert fileAssetLink</text>
+    <text x="808" y="228" fill="#cbd5e1" font-size="12">• resourceType +</text>
+    <text x="808" y="246" fill="#cbd5e1" font-size="12">  resourceId</text>
+    <text x="808" y="280" fill="#34d399" font-size="12" font-weight="700">status: linked</text>
+    <text x="808" y="326" fill="#9aa9bc" font-size="11">Scoped by tenantId</text>
+
+    <path d="M975 260h34" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+    <!-- Step 5: Preview -->
+    <rect x="1015" y="120" width="155" height="280" rx="16" fill="#0d211c" stroke="#10b981"/>
+    <text x="1032" y="150" fill="#34d399" font-size="12" font-weight="700" letter-spacing="1">5. SIGNED READ</text>
+    <text x="1032" y="178" fill="#eef3fa" font-size="15" font-weight="700">useS3Url()</text>
+    <text x="1032" y="206" fill="#cbd5e1" font-size="12">GET /preview-url</text>
+    <text x="1032" y="228" fill="#cbd5e1" font-size="12">Checks link +</text>
+    <text x="1032" y="246" fill="#cbd5e1" font-size="12">STORAGE:MANAGE</text>
+    <text x="1032" y="264" fill="#cbd5e1" font-size="12">for kyc/docs</text>
+    <text x="1032" y="304" fill="#34d399" font-size="11">Short-lived</text>
+    <text x="1032" y="322" fill="#34d399" font-size="11">GetObject URL</text>
+
+    <!-- Bottom bar -->
+    <rect x="30" y="432" width="1140" height="74" rx="14" fill="#131c2e" stroke="#34445e"/>
+    <text x="50" y="460" fill="#fbbf24" font-size="13" font-weight="700">ZERO TRUST ON CLIENT CLAIMS:</text>
+    <text x="278" y="460" fill="#eef3fa" font-size="13">The client never chooses the s3Key, never skips HeadObject verification, and never persists public URLs.</text>
+    <text x="50" y="484" fill="#9aa9bc" font-size="12">Private files store only s3Key in PostgreSQL; every read resolves a short-lived presigned URL after tenant + link authorization.</text>
+  </g>
+</svg>
