@@ -159,6 +159,7 @@ export function getAllPosts(includeDrafts = false): PostType[] {
       isPublished: fm.published,
       published: fm.published,
       readingTime: stats.text,
+      relatedPosts: fm.relatedPosts,
     });
   }
 
@@ -210,5 +211,6 @@ export function getPostBySlug(slug: string, includeDrafts = false): PostType | n
     isPublished: fm.published,
     published: fm.published,
     readingTime: stats.text,
+    relatedPosts: fm.relatedPosts,
   };
 }

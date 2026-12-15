@@ -31,6 +31,7 @@ export const PostFrontmatterSchema = z.object({
   coverImage: z.string().nullable().optional(),
   coverImageAlt: z.string().nullable().optional(),
   canonicalLink: z.string().nullable().optional(),
+  relatedPosts: z.array(z.string()).default([]),
 });
 
 export type PostFrontmatter = z.infer<typeof PostFrontmatterSchema>;

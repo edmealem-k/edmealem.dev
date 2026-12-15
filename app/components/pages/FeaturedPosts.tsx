@@ -5,11 +5,25 @@ import { getAllPosts } from "@/lib/content";
 const fallbackImage =
   "/images/blog/tenant-isolation-placeholder.webp";
 
-export default function FeaturedPosts({ params }: { params?: string }) {
+export default function FeaturedPosts({
+  params,
+  relatedSlugs,
+}: {
+  params?: string;
+  relatedSlugs?: string[];
+}) {
   const posts = getAllPosts();
-  const featuredPosts = posts.filter(
-    (post) => post.featured === true && post.slug !== params
-  );
+  const featuredPosts =
+    relatedSlugs && relatedSlugs.length > 0
+      ? relatedSlugs
+          .filter((slug) => slug !== params)
+          .map((slug) => posts.find((post) => post.slug === slug))
+          .filter((post): post is NonNullable<typeof post> => Boolean(post))
+      : [];
+
+  if (featuredPosts.length === 0) {
+    return null;
+  }
 
   return (
     <>

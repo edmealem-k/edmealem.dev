@@ -201,12 +201,17 @@ export default async function Post(props: Props) {
               description={post.description}
             />
 
-            <section className="border-b dark:border-zinc-800 border-zinc-200 pb-10">
-              <h3 className="text-xl font-semibold tracking-tight mb-4">
-                Featured
-              </h3>
-              <FeaturedPosts params={params.post} />
-            </section>
+            {post.relatedPosts && post.relatedPosts.length > 0 ? (
+              <section className="border-b dark:border-zinc-800 border-zinc-200 pb-10">
+                <h3 className="text-xl font-semibold tracking-tight mb-4">
+                  Related
+                </h3>
+                <FeaturedPosts
+                  params={params.post}
+                  relatedSlugs={post.relatedPosts}
+                />
+              </section>
+            ) : null}
           </aside>
         </Slide>
       </article>

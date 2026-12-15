@@ -100,6 +100,7 @@ export type PostType = {
   isPublished?: boolean;
   published?: boolean;
   readingTime?: string;
+  relatedPosts?: string[];
 };
 
 export type HeroeType = {
