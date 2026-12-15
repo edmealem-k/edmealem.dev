@@ -57,6 +57,23 @@ const covers: CoverConfig[] = [
       { name: "TypeScript", color: "#3178C6", svg: SVGS.typescript },
     ],
   },
+  {
+    slug: "multi-channel-notifications-nodejs",
+    category: "Real-Time & Event-Driven Systems",
+    title: "Multi-Channel Notifications in Node.js",
+    subtitle: "In-app persistence, user preferences, BullMQ fan-out, and Redis Pub/Sub + Socket.io delivery.",
+    tags: ["Node.js", "Socket.io", "Redis", "PostgreSQL"],
+    accentColor: "#10b981", // Emerald
+    techIcons: [
+      {
+        name: "Socket.io",
+        color: "#34D399",
+        svg: `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#34D399" stroke-width="1.8"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
+      },
+      { name: "Redis", color: "#DC382D", svg: SVGS.redis },
+      { name: "PostgreSQL", color: "#336791", svg: SVGS.postgresql },
+    ],
+  },
 ];
 
 async function main() {

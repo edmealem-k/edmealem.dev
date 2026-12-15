@@ -1,0 +1,405 @@
+---
+title: "Multi-Channel Notifications in Node.js: In-App, Email, Preferences, and Real-Time Socket.io"
+slug: "multi-channel-notifications-nodejs"
+description: "A full-stack blueprint for multi-channel notifications in Node.js and TypeScript—covering User/Tenant/System scopes, PostgreSQL persistence, user channel preferences, idempotent BullMQ fan-out, and Redis Pub/Sub + Socket.io real-time delivery."
+date: "2026-12-16"
+updatedAt: null
+author: "edmealem"
+tags: ["Node.js", "TypeScript", "Socket.io", "Redis", "PostgreSQL"]
+featured: true
+published: true
+coverImage: "/images/blog/multi-channel-notifications-nodejs.webp"
+coverImageAlt: "Multi-Channel Notifications in Node.js cover card with Socket.io, Redis, and PostgreSQL badges"
+relatedPosts: ["reliable-background-jobs-nodejs", "transactional-emails-react-email-nodejs"]
+---
+
+Notifications look simple until a single domain event—like an order being paid or disputed—needs to:
+
+- Persist an unread in-app bell item in PostgreSQL.
+- Push a live `notification:created` event to connected browser tabs over WebSockets.
+- Enqueue a transactional email for users who haven't muted that notification type.
+- Fan out to all active `owner` and `member` users of a multi-tenant store without duplicating rows on retries.
+- Never roll back or slow down the primary checkout or webhook transaction if Redis or an email provider hiccups.
+
+This guide documents the complete multi-channel notification system in [Hono Commerce](https://github.com/edmealem-k/hono-commerce). It ties together `@hono-commerce/db`, `@hono-commerce/notification`, `@hono-commerce/queue`, `apps/worker`, and `apps/realtime` (Socket.io + Redis Pub/Sub).
+
+> **Companion guides:** This article builds directly on [Reliable Background Jobs in Node.js with BullMQ](/blog/reliable-background-jobs-nodejs) and [Transactional Emails in Node.js with React Email](/blog/transactional-emails-react-email-nodejs).
+
+---
+
+## 1. Three notification scopes: User, Tenant, and System
+
+Most notification systems fail to scale cleanly because they treat every alert as a single-user `sendNotification(userId, ...)` call. In a multi-tenant SaaS platform, notifications fall into three distinct scopes (`packages/notification/src/types.ts`):
+
+| Scope | Function | Delivery Path | Typical Events |
+|---|---|---|---|
+| **User** | `notifyUser()` | Direct `Promise.allSettled` across `inApp`, `email`, `push` | `USER_WELCOME`, `USER_ORDER_CONFIRMATION`, `USER_ORDER_SHIPPED` |
+| **Tenant** | `notifyTenant()` | Enqueues BullMQ `tenant-notifications-fanout` job filtered by `targetRoles` | `TENANT_ORDER_CREATED`, `TENANT_ORDER_DISPUTED`, `TENANT_PAYOUT_FAILED` |
+| **System** | `notifySystem()` | Enqueues BullMQ `system-notifications-fanout` job filtered by `systemRoles` | `SYSTEM_CRITICAL_ALERT`, `SYSTEM_TENANT_REGISTERED` |
+
+![Multi-Channel Notification Fan-Out Architecture](/images/blog/notification-fanout-architecture.svg)
+
+*Figure 1: `notifyUser()` dispatches directly with `Promise.allSettled`; `notifyTenant()` and `notifySystem()` offload role resolution and per-user delivery to `NotificationWorker`.*
+
+---
+
+## 2. Database schema: durable inbox + user preferences
+
+Real-time WebSockets are ephemeral: if a user's laptop is closed when an order arrives, Socket.io cannot deliver the frame. That is why **PostgreSQL is always the source of truth**, and Socket.io only accelerates live UI updates.
+
+`packages/db/src/schema/notification.ts` defines two tables:
+
+1. **`notification`**: Stores every in-app notification with `userId`, `tenantId`, `type`, `title`, `message`, `actionUrl`, `metadata`, `isRead`, `readAt`, and `idempotencyKey`.
+   - `notification_user_unread_idx` on `(userId, isRead, createdAt)` makes unread badge counts and inbox queries fast.
+   - `notification_user_idempotency_idx` (unique on `(userId, idempotencyKey)`) makes fan-out retries **idempotent at the database layer**.
+2. **`notification_preference`**: Stores per-user `enabledChannels` (default `["inApp", "email"]`) and `mutedNotificationTypes` (`[]`).
+
+```ts
+// packages/db/src/schema/notification.ts
+export const notification = pgTable(
+  "notification",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").references(() => user.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id").references(() => tenant.id, {
+      onDelete: "cascade",
+    }),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    message: text("message").notNull(),
+    actionUrl: text("action_url"),
+    metadata:
+      jsonb("metadata").$type<
+        Record<string, string | number | boolean | null>
+      >(),
+    isRead: boolean("is_read").default(false).notNull(),
+    readAt: timestamp("read_at"),
+    idempotencyKey: text("idempotency_key"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    index("notification_user_unread_idx").on(
+      table.userId,
+      table.isRead,
+      table.createdAt,
+    ),
+    index("notification_tenant_idx").on(table.tenantId, table.createdAt),
+    uniqueIndex("notification_user_idempotency_idx").on(
+      table.userId,
+      table.idempotencyKey,
+    ),
+  ],
+);
+
+export const notificationPreference = pgTable("notification_preference", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .unique()
+    .references(() => user.id, { onDelete: "cascade" }),
+  enabledChannels: jsonb("enabled_channels")
+    .$type<string[]>()
+    .default(["inApp", "email"])
+    .notNull(),
+  mutedNotificationTypes: jsonb("muted_notification_types")
+    .$type<string[]>()
+    .default([])
+    .notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at")
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+});
+```
+
+---
+
+## 3. Non-blocking dispatchers (`packages/notification/src/notify.ts`)
+
+A core invariant in Hono Commerce is **post-commit non-blocking execution**:
+- Domain handlers commit their database transaction first (creating a tenant, marking an order paid, issuing a refund).
+- Only *after* the transaction commits do they invoke `notifyUser()`, `notifyTenant()`, or `notifySystem()`.
+- Inside `notifyUser()`, channels execute via `Promise.allSettled(...)` so a failure in email or push never prevents in-app persistence—and inside `notifyTenant()` / `notifySystem()`, enqueue errors are caught and logged rather than throwing into the caller:
+
+```ts
+// packages/notification/src/notify.ts
+export async function notifyUser(
+  _type: UserNotificationType,
+  payload: UserNotificationPayload,
+  channelOptions?: NotificationChannelOptions,
+): Promise<{ success: boolean; results: PromiseSettledResult<boolean>[] }> {
+  const channels = { ...DEFAULT_CHANNELS, ...channelOptions };
+  const promises: Promise<boolean>[] = [];
+
+  if (channels.inApp) {
+    promises.push(
+      sendInAppNotification({
+        userId: payload.userId,
+        type: _type,
+        data: payload.data,
+      }),
+    );
+  }
+
+  if (channels.email && payload.email) {
+    promises.push(
+      sendEmailNotification({
+        to: payload.email,
+        subject: payload.data.title,
+        data: payload.data,
+      }),
+    );
+  }
+
+  if (channels.push) {
+    promises.push(
+      sendPushNotification({
+        recipientId: payload.userId,
+        data: payload.data,
+      }),
+    );
+  }
+
+  const results = await Promise.allSettled(promises);
+  const anySuccessful = results.some(
+    (r) => r.status === "fulfilled" && r.value === true,
+  );
+
+  return { success: anySuccessful, results };
+}
+```
+
+And for tenant-wide events (such as `TENANT_ORDER_CREATED` from the Stripe webhook worker), `notifyTenant()` stamps an `idempotencyKey` and hands the fan-out to BullMQ:
+
+```ts
+export async function notifyTenant(
+  _type: TenantNotificationType,
+  payload: TenantNotificationPayload,
+  channelOptions?: NotificationChannelOptions,
+): Promise<{ success: boolean; results: PromiseSettledResult<boolean>[] }> {
+  const channels = { ...DEFAULT_CHANNELS, ...channelOptions };
+  const promises: Promise<boolean>[] = [];
+  const idempotencyKey =
+    payload.idempotencyKey ||
+    channelOptions?.idempotencyKey ||
+    crypto.randomUUID();
+
+  if (channels.inApp || channels.email) {
+    promises.push(
+      enqueueNotificationFanout(
+        {
+          jobType: "tenant-notifications-fanout",
+          tenantId: payload.tenantId,
+          type: _type,
+          targetRoles: payload.targetRoles,
+          title: payload.data.title,
+          message: payload.data.message,
+          actionUrl: payload.data.actionUrl,
+          metadata: payload.data.metadata,
+          idempotencyKey,
+          channels: {
+            inApp: channels.inApp,
+            email: channels.email,
+          },
+        },
+        { jobId: idempotencyKey },
+      )
+        .then(() => true)
+        .catch((err) => {
+          console.error(
+            "[Notification] Failed to enqueue tenant fanout job:",
+            err,
+          );
+          return false;
+        }),
+    );
+  }
+
+  const results = await Promise.allSettled(promises);
+  return {
+    success: results.some((r) => r.status === "fulfilled" && r.value === true),
+    results,
+  };
+}
+```
+
+---
+
+## 4. Preference-aware, idempotent fan-out in `NotificationWorker`
+
+When `apps/worker/src/consumers/notification.ts` processes a `tenant-notifications-fanout` job, it executes five steps:
+
+1. **Resolve active recipients:** Query `tenantMember` filtered by `(tenantId, status = 'active', role IN targetRoles)` and join/filter active `user` rows.
+2. **Bulk-fetch preferences:** Load `notificationPreference` for all `userIds` in a single `inArray` query (no N+1 queries per user).
+3. **Evaluate muted types & enabled channels:** Skip users who muted `data.type`, and respect `enabledChannels` (`inApp` / `email`) merged with job-level `data.channels`.
+4. **Batch insert in-app rows idempotently:** Build deterministic per-user keys (`${job.id}-${member.userId}-in-app`) and insert with `.onConflictDoNothing().returning(...)`. If the job retries, already-inserted rows are skipped and `returning()` yields only newly created rows!
+5. **Broadcast real-time + enqueue emails:** Publish `notification:created` to Redis Pub/Sub via `Promise.allSettled` for newly inserted rows, and enqueue `system-alert` email jobs with `${job.id}-${member.userId}-email`.
+
+```ts
+// apps/worker/src/consumers/notification.ts
+const preferences = await db.query.notificationPreference.findMany({
+  where: (preference, { inArray }) => inArray(preference.userId, userIds),
+});
+const prefsMap = new Map(preferences.map((p) => [p.userId, p]));
+
+for (const member of activeMembers) {
+  const pref = prefsMap.get(member.userId);
+  if (pref?.mutedNotificationTypes?.includes(data.type)) {
+    continue;
+  }
+
+  const inAppEnabled = pref?.enabledChannels
+    ? pref.enabledChannels.includes("inApp")
+    : true;
+  const emailEnabled = pref?.enabledChannels
+    ? pref.enabledChannels.includes("email")
+    : true;
+
+  if (inAppEnabled && data.channels?.inApp !== false) {
+    inAppNotificationsToInsert.push({
+      userId: member.userId,
+      tenantId: data.tenantId,
+      type: data.type,
+      title: data.title,
+      message: data.message,
+      actionUrl: data.actionUrl ?? null,
+      metadata: data.metadata ?? null,
+      idempotencyKey: `${job.id}-${member.userId}-in-app`,
+      isRead: false,
+    });
+  }
+
+  if (emailEnabled && data.channels?.email !== false) {
+    await enqueueEmail(
+      {
+        template: "system-alert",
+        to: member.email,
+        subject: data.title,
+        tenantId: data.tenantId,
+        idempotencyKey: `${job.id}-${member.userId}-email`,
+        props: {
+          title: data.title,
+          message: data.message,
+          actionUrl: data.actionUrl,
+        },
+      },
+      { jobId: `${job.id}-${member.userId}-email` },
+    );
+  }
+}
+
+if (inAppNotificationsToInsert.length > 0) {
+  const inserted = await db
+    .insert(notification)
+    .values(inAppNotificationsToInsert)
+    .onConflictDoNothing()
+    .returning({
+      id: notification.id,
+      userId: notification.userId,
+      tenantId: notification.tenantId,
+      type: notification.type,
+      title: notification.title,
+      message: notification.message,
+      actionUrl: notification.actionUrl,
+      createdAt: notification.createdAt,
+    });
+
+  await Promise.allSettled(
+    inserted
+      .filter((row) => row.userId !== null)
+      .map((row) =>
+        publishRealtimeEvent({
+          targetRoom: `user:${row.userId ?? ""}`,
+          event: "notification:created",
+          data: {
+            id: row.id,
+            tenantId: row.tenantId,
+            type: row.type,
+            title: row.title,
+            message: row.message,
+            actionUrl: row.actionUrl,
+            createdAt: row.createdAt.toISOString(),
+          },
+        }),
+      ),
+  );
+}
+```
+
+---
+
+## 5. Real-time delivery: Redis Pub/Sub → Socket.io (`apps/realtime`)
+
+Background workers should never hold open WebSocket connections. Instead, `packages/queue/src/realtime/publish.ts` exposes `publishRealtimeEvent()`, which publishes typed JSON payloads to the `hc:realtime:events` Redis Pub/Sub channel and returns `{ ok: false }` if Redis publish fails:
+
+```ts
+// packages/queue/src/realtime/publish.ts
+export async function publishRealtimeEvent(
+  event: RealtimePubSubEvent,
+): Promise<{ ok: boolean }> {
+  try {
+    const redis = getRedisConnection();
+    await redis.publish(REALTIME_PUBSUB_CHANNEL, serializeRealtimeEvent(event));
+    return { ok: true };
+  } catch (error) {
+    console.warn("[Realtime:Publish] Failed to publish event:", error);
+    return { ok: false };
+  }
+}
+```
+
+On the WebSocket side, `apps/realtime` runs a dedicated **Socket.io** server backed by `@socket.io/redis-adapter` (so multiple `apps/realtime` replicas share rooms seamlessly):
+
+1. **Authenticated handshakes:** `io.use(...)` verifies the Better Auth session cookie on connection (`verifyHandshakeSession`) and attaches `socket.data.userId`.
+2. **Dedicated subscriber connection:** `startRedisSubscriber(io)` in `apps/realtime/src/redis-subscriber.ts` opens a dedicated Redis connection (`createRedisConnection()`), subscribes to `hc:realtime:events`, and dispatches `notification:created` to `io.to(\`user:${userId}\`)`:
+
+```ts
+// apps/realtime/src/redis-subscriber.ts
+export function dispatchRealtimePubSubMessage(
+  raw: string,
+  io: TypedRealtimeIo,
+): boolean {
+  let parsed: RealtimePubSubEvent;
+  try {
+    parsed = JSON.parse(raw) as RealtimePubSubEvent;
+  } catch (error) {
+    console.warn("[Realtime:Subscriber] Invalid JSON payload:", error);
+    return false;
+  }
+
+  switch (parsed.event) {
+    case "notification:created": {
+      io.to(parsed.targetRoom).emit("notification:created", parsed.data);
+      return true;
+    }
+    // ... order:status_updated, chat:message_created, chat:thread_updated
+  }
+}
+```
+
+![Real-Time Delivery via Redis Pub/Sub and Socket.io](/images/blog/notification-realtime-pubsub.svg)
+
+*Figure 2: Redis Pub/Sub decouples workers and API handlers from Socket.io connections, while PostgreSQL guarantees durability if the user is offline.*
+
+---
+
+## 6. Testing notifications without flaky networks
+
+1. **Non-blocking channel resilience (`packages/notification/src/notify.unit.test.ts`):** Mock `sendEmailNotification` to return `false` while `sendInAppNotification` returns `true`, and assert `notifyUser()` still resolves `{ success: true }` with both settled results.
+2. **Pub/Sub serialization (`packages/queue/src/realtime/publish.unit.test.ts`):** Verify `serializeRealtimeEvent()` produces valid discriminated JSON for `notification:created`.
+3. **Subscriber routing (`apps/realtime/src/realtime.unit.test.ts`):** Pass a mock `TypedRealtimeIo` to `dispatchRealtimePubSubMessage()` and assert `io.to("user:u-1").emit("notification:created", ...)` is called—and malformed JSON returns `false` without throwing.
+
+---
+
+## 7. Blueprint checklist
+
+1. **Separate scopes (`notifyUser`, `notifyTenant`, `notifySystem`)** so fan-out happens asynchronously in BullMQ rather than inside HTTP handlers.
+2. **Persist in-app notifications in PostgreSQL first**, with a unique `(user_id, idempotency_key)` index and `.onConflictDoNothing()`.
+3. **Evaluate `notification_preference` in bulk** (`inArray`) inside the fan-out worker—check `mutedNotificationTypes` before `enabledChannels`.
+4. **Always trigger notifications post-commit** and wrap channel dispatch in `Promise.allSettled`.
+5. **Decouple WebSockets via Redis Pub/Sub** (`hc:realtime:events`) feeding a horizontally scalable Socket.io server authenticated at handshake.
