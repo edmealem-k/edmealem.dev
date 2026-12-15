@@ -69,9 +69,12 @@ To update your live profile:
 
 ### 📝 Recent Technical Articles
 
-- [**Multi-Tenant SaaS Architecture: A Practical Guide to Tenant Isolation**](https://edmealem-dev.vercel.app/blog/tenant-isolation-in-saas) — A code-rich guide to modeling tenants, enforcing database query boundaries, and carrying context across APIs, caches, and queues.
+- [**End-to-End S3 File Storage in Node.js: Presigned URLs, State Machines, React Hooks, and BullMQ Cleanup**](https://edmealem-dev.vercel.app/blog/s3-file-storage-lifecycle-nodejs) — Full-stack S3 lifecycle with `If-None-Match: *` presigned uploads, `HeadObject` verification, React hooks, and BullMQ expiry sweeps.
+- [**Multi-Channel Notifications in Node.js: In-App, Email, Preferences, and Real-Time Socket.io**](https://edmealem-dev.vercel.app/blog/multi-channel-notifications-nodejs) — User/Tenant/System scopes, PostgreSQL inbox + preferences, idempotent BullMQ fan-out, and Redis Pub/Sub + Socket.io delivery.
+- [**Transactional Emails in Node.js with React Email: Type-Safe Templates, Queues, and Multi-Transport Delivery**](https://edmealem-dev.vercel.app/blog/transactional-emails-react-email-nodejs) — Type-safe React Email templates, Zod discriminated unions, concurrent HTML/plaintext rendering, and Console/SMTP/Resend routing.
+- [**Reliable Background Jobs in Node.js with BullMQ: Architecture, Retries, and Idempotency**](https://edmealem-dev.vercel.app/blog/reliable-background-jobs-nodejs) — Production blueprint for BullMQ workers, Redis connection topology, guarded PostgreSQL idempotency, graceful shutdown, and Bull-Board.
+- [**Multi-Tenant SaaS Architecture: A Practical Guide to Tenant Isolation**](https://edmealem-dev.vercel.app/blog/multi-tenant-saas-architecture) — Modeling tenants, composite foreign keys, 3-stage auth/tenant/RBAC middleware, S3 key isolation, and queue context propagation.
 - [**Drizzle ORM with PostgreSQL: A Practical Guide to Schemas, Relations, and Migrations**](https://edmealem-dev.vercel.app/blog/drizzle-orm-postgres-schemas-relations-migrations) — Hands-on guide to setup, inferred types, relations, typed queries, validation, and zero-downtime migrations.
-- [**Reliable Background Jobs in Node.js: Retries and Idempotency**](https://edmealem-dev.vercel.app/blog/reliable-background-jobs-nodejs) — Designing dependable background processing around durable state, BullMQ queues, and idempotent effects.
 
 ---
 
