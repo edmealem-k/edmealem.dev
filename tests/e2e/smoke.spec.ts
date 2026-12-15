@@ -65,8 +65,8 @@ test.describe("Site Smoke & Route Tests", () => {
   test("project detail page renders MDX case study", async ({ page }) => {
     await page.goto("/projects/hono-commerce");
     await expect(page.locator("h1").first()).toContainText("hono-commerce");
-    await expect(page.locator("body")).toContainText("A multi-tenant e-commerce platform");
-    await expect(page.locator("body")).toContainText("Technology stack");
+    await expect(page.locator("body")).toContainText("multi-tenant SaaS commerce platform");
+    await expect(page.locator("body")).toContainText("Monorepo topology");
   });
 
   test("invalid project slug returns 404", async ({ page }) => {
@@ -87,7 +87,7 @@ test.describe("Site Smoke & Route Tests", () => {
       "Multi-Tenant SaaS Architecture: A Practical Guide to Tenant Isolation"
     );
     await expect(page.locator("body")).toContainText("min read");
-    await expect(page.locator("body")).toContainText("What does “tenant” mean?");
+    await expect(page.locator("body")).toContainText("Threat model and explicit invariants");
   });
 
   test("invalid blog slug returns 404", async ({ page }) => {
