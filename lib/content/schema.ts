@@ -14,6 +14,7 @@ export const ProjectFrontmatterSchema = z.object({
   repositoryUrl: z.string().nullable().optional(),
   liveUrl: z.string().nullable().optional(),
   published: z.boolean().default(true),
+  relatedPosts: z.array(z.string()).default([]),
 });
 
 export type ProjectFrontmatter = z.infer<typeof ProjectFrontmatterSchema>;

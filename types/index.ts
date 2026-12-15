@@ -69,6 +69,7 @@ export type ProjectType = {
   };
   content?: string;
   published?: boolean;
+  relatedPosts?: string[];
 };
 
 export type PostType = {

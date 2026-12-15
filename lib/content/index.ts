@@ -61,6 +61,7 @@ export function getAllProjects(includeDrafts = false): ProjectType[] {
       },
       content,
       published: fm.published,
+      relatedPosts: fm.relatedPosts,
     });
   }
 
@@ -103,6 +104,7 @@ export function getProjectBySlug(slug: string, includeDrafts = false): ProjectTy
     },
     content,
     published: fm.published,
+    relatedPosts: fm.relatedPosts,
   };
 }
 

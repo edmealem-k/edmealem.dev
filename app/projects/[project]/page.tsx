@@ -1,9 +1,10 @@
 import Image from "next/image";
+import Link from "next/link";
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Slide } from "../../animation/Slide";
-import { BiLinkExternal, BiLogoGithub } from "react-icons/bi";
-import { getAllProjects, getProjectBySlug } from "@/lib/content";
+import { BiLinkExternal, BiLogoGithub, BiRightArrowAlt } from "react-icons/bi";
+import { getAllPosts, getAllProjects, getProjectBySlug } from "@/lib/content";
 import { MDXContent } from "@/lib/content/mdx";
 import { siteConfig } from "@/config/site";
 
@@ -57,6 +58,11 @@ export default async function Project(props: Props) {
   if (!project) {
     notFound();
   }
+
+  const allPosts = getAllPosts();
+  const relatedPosts = (project.relatedPosts ?? [])
+    .map((slug) => allPosts.find((post) => post.slug === slug))
+    .filter((post): post is NonNullable<typeof post> => Boolean(post));
 
   return (
     <main className="max-w-6xl mx-auto lg:px-16 px-8">
@@ -114,6 +120,48 @@ export default async function Project(props: Props) {
               <MDXContent source={project.content} />
             ) : null}
           </div>
+
+          {relatedPosts.length > 0 ? (
+            <section className="mt-14 pt-10 border-t dark:border-zinc-800 border-zinc-200">
+              <div className="mb-6">
+                <h2 className="font-incognito text-2xl sm:text-3xl font-bold tracking-tight dark:text-zinc-100 text-zinc-900">
+                  Architecture Deep-Dives
+                </h2>
+                <p className="mt-1 text-sm dark:text-zinc-400 text-zinc-600">
+                  Engineering articles documenting the patterns and production code behind {project.name}.
+                </p>
+              </div>
+              <div className="grid sm:grid-cols-2 grid-cols-1 gap-5">
+                {relatedPosts.map((post) => (
+                  <Link
+                    key={post.slug}
+                    href={`/blog/${post.slug}`}
+                    className="group flex flex-col gap-3 rounded-xl border dark:border-zinc-800 border-zinc-200 dark:bg-zinc-900/40 bg-zinc-50/60 p-4 transition-colors hover:dark:border-zinc-700 hover:border-zinc-300"
+                  >
+                    <div className="relative w-full aspect-video rounded-lg overflow-hidden border dark:border-zinc-800 border-zinc-200">
+                      <Image
+                        src={post.coverImage?.image ?? "/images/blog/tenant-isolation-placeholder.webp"}
+                        alt={post.coverImage?.alt ?? post.title}
+                        fill
+                        sizes="(max-width: 640px) 100vw, 380px"
+                        className="object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    </div>
+                    <h3 className="font-incognito text-lg font-bold tracking-tight dark:text-zinc-100 text-zinc-900 group-hover:text-tertiary-color dark:group-hover:text-primary-color transition-colors">
+                      {post.title}
+                    </h3>
+                    <p className="text-xs sm:text-sm dark:text-zinc-400 text-zinc-600 line-clamp-2">
+                      {post.description}
+                    </p>
+                    <span className="mt-auto inline-flex items-center gap-1 text-xs font-medium dark:text-primary-color text-tertiary-color">
+                      Read article
+                      <BiRightArrowAlt className="text-base" />
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          ) : null}
         </div>
       </Slide>
     </main>
