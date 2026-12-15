@@ -20,7 +20,7 @@ export default function Posts() {
             <article key={post._id}>
               <Link
                 href={`/blog/${post.slug}`}
-                className="group relative flex flex-col md:flex-row items-stretch gap-6 md:gap-8 rounded-2xl border dark:border-zinc-800/80 border-zinc-200/90 dark:bg-zinc-900/30 bg-zinc-50/50 p-4 sm:p-5 md:p-6 transition-all duration-300 hover:dark:border-zinc-700 hover:border-zinc-300 hover:dark:bg-zinc-900/60 hover:bg-zinc-100/60 shadow-sm"
+                className="group relative flex flex-col md:flex-row items-start md:items-center gap-6 md:gap-8 rounded-2xl border dark:border-zinc-800/80 border-zinc-200/90 dark:bg-zinc-900/30 bg-zinc-50/50 p-4 sm:p-5 md:p-6 transition-all duration-300 hover:dark:border-zinc-700 hover:border-zinc-300 hover:dark:bg-zinc-900/60 hover:bg-zinc-100/60 shadow-sm"
               >
                 <div className="relative w-full md:w-[320px] lg:w-[380px] shrink-0 aspect-video rounded-xl overflow-hidden border dark:border-zinc-800 border-zinc-200 dark:bg-zinc-950 bg-zinc-100">
                   <Image
@@ -41,17 +41,31 @@ export default function Posts() {
                       {post.description}
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-4 pt-3 text-sm dark:text-zinc-400 text-zinc-500">
-                    <div className="flex items-center gap-x-2">
-                      <HiCalendar />
-                      <time dateTime={post.date || post._createdAt}>
-                        {formatDate(post.date || post._createdAt || "")}
-                      </time>
+                  <div className="mt-4 pt-3 flex flex-col gap-3">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm dark:text-zinc-400 text-zinc-500">
+                      <div className="flex items-center gap-x-2">
+                        <HiCalendar />
+                        <time dateTime={post.date || post._createdAt}>
+                          {formatDate(post.date || post._createdAt || "")}
+                        </time>
+                      </div>
+                      <div className="flex items-center gap-x-2">
+                        <BiSolidTime />
+                        <div>{post.readingTime || "3 min read"}</div>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-x-2">
-                      <BiSolidTime />
-                      <div>{post.readingTime || "3 min read"}</div>
-                    </div>
+                    {post.tags && post.tags.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {post.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="px-2.5 py-1 text-xs font-mono font-medium rounded-md dark:bg-zinc-800/80 bg-zinc-200/60 dark:text-zinc-300 text-zinc-700 border dark:border-zinc-700/50 border-zinc-300/60"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               </Link>
