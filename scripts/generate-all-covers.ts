@@ -91,6 +91,23 @@ const covers: CoverConfig[] = [
       { name: "BullMQ", color: "#F43F5E", svg: SVGS.bullmq },
     ],
   },
+  {
+    slug: "passwordless-magic-link-better-auth-hono-nextjs",
+    category: "Authentication & Multi-Tenant Security",
+    title: "Passwordless Magic Links with Better Auth",
+    subtitle: "Cross-subdomain cookies, customSession RBAC, BullMQ email handoff, and safe /verify routing.",
+    tags: ["Better Auth", "Hono", "Next.js", "TypeScript"],
+    accentColor: "#8b5cf6", // Violet
+    techIcons: [
+      {
+        name: "Better Auth",
+        color: "#A78BFA",
+        svg: `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#A78BFA" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
+      },
+      { name: "TypeScript", color: "#3178C6", svg: SVGS.typescript },
+      { name: "PostgreSQL", color: "#336791", svg: SVGS.postgresql },
+    ],
+  },
 ];
 
 async function main() {

@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" role="img" aria-labelledby="title desc">
+  <title id="title">Better Auth Plugin Stack and Cross-Subdomain Session Architecture</title>
+  <desc id="desc">packages/auth composes Drizzle PostgreSQL adapter, magicLink, admin, and customSession plugins with createAuthOriginPolicy and crossSubDomainCookies so sessions work across storefront, dashboard, and tenant subdomains.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111827"/>
+      <stop offset="1" stop-color="#090d16"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#34d399"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="470" rx="28" fill="url(#bg)"/>
+  <text x="40" y="52" fill="#f3f6fb" font-family="Arial, sans-serif" font-size="25" font-weight="700">Better Auth Plugins &amp; Cross-Subdomain Sessions</text>
+  <text x="40" y="80" fill="#9aa9bc" font-family="Arial, sans-serif" font-size="15">One typed auth instance powers Hono API routes, Next.js RSCs, React hooks, and wildcard tenant subdomains.</text>
+
+  <g font-family="Arial, sans-serif">
+    <!-- Left: Server Auth Stack -->
+    <rect x="30" y="116" width="380" height="320" rx="16" fill="#131c2e" stroke="#3b82f6"/>
+    <text x="50" y="148" fill="#93c5fd" font-size="12" font-weight="700" letter-spacing="1">packages/auth (SERVER)</text>
+    <text x="50" y="176" fill="#eef3fa" font-size="16" font-weight="700">createAuth() Plugin Stack</text>
+
+    <rect x="50" y="196" width="340" height="46" rx="8" fill="#0f172a" stroke="#34445e"/>
+    <text x="66" y="224" fill="#eef3fa" font-size="13" font-weight="700">drizzleAdapter(db, pg)</text>
+    <text x="236" y="224" fill="#9aa9bc" font-size="12">UUIDs + authSchema</text>
+
+    <rect x="50" y="252" width="340" height="46" rx="8" fill="#0f172a" stroke="#34445e"/>
+    <text x="66" y="280" fill="#eef3fa" font-size="13" font-weight="700">magicLink({ expiresIn: 900 })</text>
+    <text x="274" y="280" fill="#34d399" font-size="12">→ enqueueEmail()</text>
+
+    <rect x="50" y="308" width="340" height="46" rx="8" fill="#0f172a" stroke="#34445e"/>
+    <text x="66" y="336" fill="#eef3fa" font-size="13" font-weight="700">admin({ adminRoles })</text>
+    <text x="238" y="336" fill="#9aa9bc" font-size="12">admin / staff / customer</text>
+
+    <rect x="50" y="364" width="340" height="52" rx="8" fill="#0d211c" stroke="#10b981"/>
+    <text x="66" y="388" fill="#34d399" font-size="13" font-weight="700">customSession()</text>
+    <text x="66" y="406" fill="#cbd5e1" font-size="11">Injects role, status, banned, permissions[]</text>
+
+    <path d="M410 276h46" stroke="#34d399" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- Middle: Origin & Cookie Policy -->
+    <rect x="462" y="116" width="340" height="320" rx="16" fill="#1f1830" stroke="#8b5cf6"/>
+    <text x="482" y="148" fill="#c4b5fd" font-size="12" font-weight="700" letter-spacing="1">ORIGIN &amp; COOKIE POLICY</text>
+    <text x="482" y="176" fill="#eef3fa" font-size="16" font-weight="700">createAuthOriginPolicy()</text>
+
+    <text x="482" y="210" fill="#cbd5e1" font-size="12">trustedOrigins:</text>
+    <text x="482" y="232" fill="#93c5fd" font-size="12">• http://localtest.me:3101</text>
+    <text x="482" y="252" fill="#93c5fd" font-size="12">• http://*.localtest.me:3101</text>
+    <text x="482" y="272" fill="#93c5fd" font-size="12">• http://localtest.me:3102</text>
+    <text x="482" y="292" fill="#93c5fd" font-size="12">• http://*.localtest.me:3102</text>
+
+    <rect x="482" y="316" width="300" height="100" rx="10" fill="#131c2e" stroke="#6d28d9"/>
+    <text x="498" y="342" fill="#c4b5fd" font-size="13" font-weight="700">crossSubDomainCookies</text>
+    <text x="498" y="364" fill="#cbd5e1" font-size="12">domain: .localtest.me (or prod root)</text>
+    <text x="498" y="384" fill="#cbd5e1" font-size="12">httpOnly: true · sameSite: "lax"</text>
+    <text x="498" y="404" fill="#34d399" font-size="11">secure: NODE_ENV === "production"</text>
+
+    <path d="M802 276h46" stroke="#34d399" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- Right: Typed Consumers -->
+    <rect x="854" y="116" width="316" height="320" rx="16" fill="#0d211c" stroke="#10b981"/>
+    <text x="874" y="148" fill="#34d399" font-size="12" font-weight="700" letter-spacing="1">TYPED CONSUMERS</text>
+    <text x="874" y="176" fill="#eef3fa" font-size="16" font-weight="700">End-to-End Inference</text>
+
+    <rect x="874" y="198" width="276" height="64" rx="10" fill="#131c2e" stroke="#34445e"/>
+    <text x="890" y="222" fill="#eef3fa" font-size="13" font-weight="700">apps/api (Hono)</text>
+    <text x="890" y="242" fill="#9aa9bc" font-size="11">app.all("/api/v1/auth/*", auth.handler)</text>
+
+    <rect x="874" y="274" width="276" height="72" rx="10" fill="#131c2e" stroke="#34445e"/>
+    <text x="890" y="298" fill="#eef3fa" font-size="13" font-weight="700">Next.js Clients</text>
+    <text x="890" y="318" fill="#93c5fd" font-size="11">customSessionClient&lt;typeof auth&gt;()</text>
+    <text x="890" y="334" fill="#9aa9bc" font-size="11">+ magicLinkClient() + adminClient()</text>
+
+    <rect x="874" y="358" width="276" height="58" rx="10" fill="#131c2e" stroke="#34445e"/>
+    <text x="890" y="382" fill="#eef3fa" font-size="13" font-weight="700">apps/realtime (Socket.io)</text>
+    <text x="890" y="402" fill="#9aa9bc" font-size="11">Cookie handshake verification</text>
+  </g>
+</svg>

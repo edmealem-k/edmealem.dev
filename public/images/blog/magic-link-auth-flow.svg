@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" role="img" aria-labelledby="title desc">
+  <title id="title">Passwordless Magic Link Authentication Flow in Hono Commerce</title>
+  <desc id="desc">User submits email in Next.js SignInForm, Better Auth creates a 15-minute verification token and enqueues a magic-link email via BullMQ, user clicks the link to verify the token and receive a cross-subdomain httpOnly session cookie, and Next.js /verify validates account status and redirects safely via getSafeNextPath.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111827"/>
+      <stop offset="1" stop-color="#090d16"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#34d399"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#60a5fa"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="540" rx="28" fill="url(#bg)"/>
+  <text x="40" y="52" fill="#f3f6fb" font-family="Arial, sans-serif" font-size="25" font-weight="700">Passwordless Magic Link Sign-In &amp; Verification Flow</text>
+  <text x="40" y="80" fill="#9aa9bc" font-family="Arial, sans-serif" font-size="15">Non-blocking email handoff via BullMQ, single-use 15-minute tokens, and open-redirect-safe /verify routing.</text>
+
+  <g font-family="Arial, sans-serif">
+    <!-- Step 1: SignInForm -->
+    <rect x="30" y="120" width="205" height="280" rx="16" fill="#131c2e" stroke="#3b82f6"/>
+    <text x="48" y="150" fill="#93c5fd" font-size="12" font-weight="700" letter-spacing="1">1. SIGN-IN UI</text>
+    <text x="48" y="178" fill="#eef3fa" font-size="15" font-weight="700">SignInForm.tsx</text>
+    <text x="48" y="206" fill="#cbd5e1" font-size="12">• Zod magicLinkSignIn</text>
+    <text x="48" y="228" fill="#cbd5e1" font-size="12">• authClient.signIn</text>
+    <text x="48" y="246" fill="#cbd5e1" font-size="12">  .magicLink({</text>
+    <text x="48" y="264" fill="#93c5fd" font-size="11">    email,</text>
+    <text x="48" y="280" fill="#93c5fd" font-size="11">    callbackURL: /verify</text>
+    <text x="48" y="296" fill="#cbd5e1" font-size="12">  })</text>
+    <text x="48" y="336" fill="#34d399" font-size="11">POST /api/v1/auth/</text>
+    <text x="48" y="352" fill="#34d399" font-size="11">sign-in/magic-link</text>
+
+    <path d="M235 260h34" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+    <!-- Step 2: Better Auth + BullMQ -->
+    <rect x="275" y="120" width="225" height="280" rx="16" fill="#1f1830" stroke="#8b5cf6"/>
+    <text x="293" y="150" fill="#c4b5fd" font-size="12" font-weight="700" letter-spacing="1">2. BETTER AUTH (API)</text>
+    <text x="293" y="178" fill="#eef3fa" font-size="15" font-weight="700">Token &amp; Enqueue</text>
+    <text x="293" y="206" fill="#cbd5e1" font-size="12">• Writes 15m token to</text>
+    <text x="293" y="224" fill="#cbd5e1" font-size="12">  PostgreSQL verification</text>
+    <text x="293" y="248" fill="#cbd5e1" font-size="12">• sendMagicLink() calls</text>
+    <text x="293" y="266" fill="#34d399" font-size="12" font-weight="700">  enqueueEmail()</text>
+    <text x="293" y="294" fill="#cbd5e1" font-size="12">• EmailWorker renders</text>
+    <text x="293" y="312" fill="#cbd5e1" font-size="12">  MagicLinkEmail (React)</text>
+    <text x="293" y="348" fill="#c4b5fd" font-size="11">API responds immediately</text>
+
+    <path d="M500 260h34" stroke="#34d399" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- Step 3: Callback Verify -->
+    <rect x="540" y="120" width="225" height="280" rx="16" fill="#0f1b24" stroke="#10b981"/>
+    <text x="558" y="150" fill="#34d399" font-size="12" font-weight="700" letter-spacing="1">3. TOKEN VERIFY</text>
+    <text x="558" y="178" fill="#eef3fa" font-size="15" font-weight="700">/magic-link/verify</text>
+    <text x="558" y="206" fill="#cbd5e1" font-size="12">• Validates token &amp; TTL</text>
+    <text x="558" y="228" fill="#cbd5e1" font-size="12">• Consumes token (1x)</text>
+    <text x="558" y="250" fill="#cbd5e1" font-size="12">• Creates session row</text>
+    <text x="558" y="272" fill="#cbd5e1" font-size="12">• Sets httpOnly cookie</text>
+    <text x="558" y="290" fill="#93c5fd" font-size="11">  (crossSubDomain)</text>
+    <text x="558" y="330" fill="#34d399" font-size="11">302 → /verify?next=...</text>
+    <text x="558" y="348" fill="#fbbf24" font-size="11">or ?error=INVALID_TOKEN</text>
+
+    <path d="M765 260h34" stroke="#34d399" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- Step 4: Next.js /verify -->
+    <rect x="805" y="120" width="365" height="280" rx="16" fill="#131c2e" stroke="#10b981"/>
+    <text x="825" y="150" fill="#34d399" font-size="12" font-weight="700" letter-spacing="1">4. NEXT.JS SERVER (/verify/page.tsx)</text>
+    <text x="825" y="178" fill="#eef3fa" font-size="15" font-weight="700">Session &amp; Status Gate</text>
+    <text x="825" y="206" fill="#cbd5e1" font-size="12">1. Check ?error param → VerificationFailed</text>
+    <text x="825" y="228" fill="#cbd5e1" font-size="12">2. Call api.users.me.workspaces.$get()</text>
+    <text x="825" y="258" fill="#34d399" font-size="12">• 200 OK → redirect(getSafeNextPath(next))</text>
+    <text x="825" y="280" fill="#fbbf24" font-size="12">• 403 → &lt;AccountUnavailable /&gt; (banned)</text>
+    <text x="825" y="302" fill="#f87171" font-size="12">• 401 → &lt;VerificationFailed /&gt;</text>
+    <text x="825" y="342" fill="#93c5fd" font-size="11">getSafeNextPath() blocks //evil.com</text>
+    <text x="825" y="358" fill="#93c5fd" font-size="11">and external open redirects</text>
+
+    <!-- Bottom bar -->
+    <rect x="30" y="432" width="1140" height="74" rx="14" fill="#131c2e" stroke="#34445e"/>
+    <text x="50" y="460" fill="#fbbf24" font-size="13" font-weight="700">WHY A DEDICATED /verify SERVER PAGE?</text>
+    <text x="344" y="460" fill="#eef3fa" font-size="13">Separates Better Auth's cookie-setting redirect from account status checks (suspended/banned) and safe next-path validation.</text>
+    <text x="50" y="484" fill="#9aa9bc" font-size="12">The client never parses session tokens or handles raw secrets; the cookie is httpOnly and validated server-side.</text>
+  </g>
+</svg>
