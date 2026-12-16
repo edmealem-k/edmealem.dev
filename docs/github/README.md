@@ -69,6 +69,7 @@ To update your live profile:
 
 ### 📝 Recent Technical Articles
 
+- [**Passwordless Magic Link Authentication in Node.js with Better Auth, Hono, and Next.js**](https://edmealem-dev.vercel.app/blog/passwordless-magic-link-better-auth-hono-nextjs) — Better Auth `magicLink` + `customSession` RBAC, cross-subdomain cookies, BullMQ email handoff, and safe `/verify` routing.
 - [**End-to-End S3 File Storage in Node.js: Presigned URLs, State Machines, React Hooks, and BullMQ Cleanup**](https://edmealem-dev.vercel.app/blog/s3-file-storage-lifecycle-nodejs) — Full-stack S3 lifecycle with `If-None-Match: *` presigned uploads, `HeadObject` verification, React hooks, and BullMQ expiry sweeps.
 - [**Multi-Channel Notifications in Node.js: In-App, Email, Preferences, and Real-Time Socket.io**](https://edmealem-dev.vercel.app/blog/multi-channel-notifications-nodejs) — User/Tenant/System scopes, PostgreSQL inbox + preferences, idempotent BullMQ fan-out, and Redis Pub/Sub + Socket.io delivery.
 - [**Transactional Emails in Node.js with React Email: Type-Safe Templates, Queues, and Multi-Transport Delivery**](https://edmealem-dev.vercel.app/blog/transactional-emails-react-email-nodejs) — Type-safe React Email templates, Zod discriminated unions, concurrent HTML/plaintext rendering, and Console/SMTP/Resend routing.
