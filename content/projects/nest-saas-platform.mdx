@@ -18,17 +18,85 @@ published: true
 
 ## Overview
 
-`nest-saas-platform` is a flagship multi-tenant SaaS monorepo built to demonstrate production backend and full-stack engineering patterns end to end. Instead of stopping at basic CRUD, it models the real operational boundaries of a multi-tenant SaaS control plane: database-enforced tenant isolation, decoupled API and Kafka worker processes backed by shared core and database packages, cryptographic audit trails, Stripe subscription enforcement, SSRF-safe outbound webhooks, and an auto-generated TypeScript SDK.
+`nest-saas-platform` is a flagship multi-tenant SaaS monorepo built to model production backend and full-stack engineering boundaries end to end. Instead of stopping at basic CRUD, it implements the real operational guarantees of a multi-tenant SaaS control plane:
 
-The repository is organized as a **Bun workspace monorepo** backed by **21 formal feature specifications** (`docs/specs/`) and **23 annotated implementation guides** (`docs/guides/`), with a **17-table PostgreSQL 16 schema** managed through Drizzle ORM.
+- **Database-enforced tenant isolation** via PostgreSQL 16 Row-Level Security (`FORCE ROW LEVEL SECURITY` + `SET LOCAL app.current_tenant_id`).
+- **Decoupled HTTP API and Kafka worker processes** sharing framework-free Drizzle schemas (`@nest-saas/db`) and NestJS core infrastructure (`@nest-saas/core`).
+- **Tamper-evident audit trails** using SHA-256 hash chains streamed live over Redis Pub/Sub and Server-Sent Events (SSE).
+- **Stripe subscription billing & Redis 7 plan quotas**, SSRF-safe HMAC-SHA256 outbound webhooks with circuit breakers, and an auto-generated `@nest-saas/sdk` TypeScript client.
+
+The repository is orchestrated with **Turborepo + Bun workspaces** and backed by **21 formal feature specifications** (`docs/specs/`), **23 annotated implementation guides** (`docs/guides/`), and a **17-table PostgreSQL 16 schema** managed through Drizzle ORM.
 
 ---
 
-## Visual Tour & Implemented Screens
+## System Architecture & Data Flow
+
+![nest-saas-platform System Architecture](/images/projects/nest-saas-platform/architecture-diagram.svg)
+
+### Monorepo Topology
+
+```text
+nest-saas-platform/
+├── apps/
+│   ├── api/                 # NestJS 12 ESM HTTP API, Swagger & OpenAPI export (src/main.ts)
+│   ├── worker/              # NestJS 12 Kafka consumer, Outbox relay & Redis-locked Janitor (src/worker.ts)
+│   ├── web/                 # Next.js 16 + shadcn/ui (Base UI) + TanStack Query SaaS console
+│   └── docs/                # Next.js 16 + Fumadocs OpenAPI v3 portal, specs & guides
+├── packages/
+│   ├── db/                  # @nest-saas/db — Framework-free Drizzle schema, relations & migrations
+│   ├── core/                # @nest-saas/core — Shared NestJS modules (Db, Config, Redis, Outbox, Mail, Telemetry)
+│   └── sdk/                 # @nest-saas/sdk generated from openapi.json (openapi-fetch)
+├── infra/
+│   └── observability/       # Prometheus, Grafana Tempo, and provisioned Grafana dashboards
+├── docs/
+│   ├── specs/               # 21 formal feature specifications
+│   └── guides/              # 23 annotated architectural & implementation guides
+├── turbo.json               # Turborepo task graph, caching & env passthrough
+├── docker-compose.yml       # Postgres 16, Redis 7, Kafka (KRaft), Kafka UI, Mailpit, Tempo, Prometheus, Grafana
+└── docker-compose.test.yml  # Isolated test PostgreSQL (5434) & Redis (6380)
+```
+
+### Request, Tenant Isolation & Outbox Lifecycle
+
+1. **Ingress & Authentication:** Requests enter `apps/api` with either a dual-token JWT (`Authorization: Bearer`) or a scoped machine key (`X-API-Key: nsa_live_*`). Guards resolve the user/key and enforce RBAC (`OWNER`, `ADMIN`, `MEMBER`) or PBAC scopes (`projects:read`, `webhooks:write`, etc.).
+2. **PostgreSQL RLS Execution:** Every tenant-scoped database call runs inside a Drizzle transaction that sets `SET LOCAL app.current_tenant_id = '<workspaceId>'` under a non-superuser `app_user`, guaranteeing isolation at the storage engine level.
+3. **Reliability & Concurrency:** Mutations support `Idempotency-Key` deduplication (`@nestjs/idempotency`), `ETag` / `If-Match` `412 Precondition Failed` optimistic locking, keyset cursor pagination, and Redis 7 sliding-window plan quotas.
+4. **Transactional Outbox → Kafka → Downstream:** Domain events are committed atomically into `outbox_events` in the same PostgreSQL transaction, polled by `apps/worker` (`FOR UPDATE SKIP LOCKED`), published to Apache Kafka (`saas.domain-events`), and fanned out to HMAC webhooks, Mailpit invitation emails, and Redis Pub/Sub SSE streams—with W3C `traceparent` headers preserved across every hop.
+
+---
+
+## Core Engineering Highlights
+
+### Backend API, Worker & Shared Packages (`apps/api`, `apps/worker`, `packages/core`, `packages/db`)
+- **Layered Monorepo Architecture:** Framework-free `@nest-saas/db` feeds controller-free `@nest-saas/core` NestJS modules (`DbModule`, `AppConfigModule`, `RedisModule`, `OutboxModule`, `AuditLogsCoreModule`, `OutboundWebhooksCoreModule`, `AppMailModule`, `MetricsCoreModule`, `initOtel`), consumed independently by `apps/api` and `apps/worker`.
+- **17-Table PostgreSQL 16 Schema:** `users`, `workspaces`, `workspace_members`, `subscriptions`, `projects`, `refresh_tokens`, `password_reset_tokens`, `email_verification_tokens`, `stripe_events`, `idempotency_keys`, `outbox_events`, `processed_events`, `audit_logs`, `api_keys`, `workspace_invitations`, `webhook_endpoints`, and `webhook_deliveries`.
+- **Authentication & Scoped Machine Keys:** Timing-safe JWT access/refresh token rotation with `family_id` reuse detection, email verification, password reset, and `nsa_live_*` API keys hashed with SHA-256 and shown once on creation.
+- **Stripe Billing & Redis 7 Quotas:** Raw-body Stripe webhook signature verification with idempotent `stripe_events` tracking, paired with Redis 7 quota enforcement (`FREE`, `PRO`, `ENTERPRISE`) and instant cache invalidation on plan changes.
+- **Dead-Letter Queue (DLQ) & Janitor:** Failed Kafka domain events route to `saas.domain-events.dlq` with admin inspection and replay (`/dashboard/admin/dlq`), while a Redis-locked janitor (`@nestjs/locks`) prunes expired tokens and soft-deleted entities.
+
+### Observability, SDK & Frontend Ecosystem
+- **Full-Stack Observability (`infra/observability/`):** `@nestjs/observe` integration, Prometheus `/metrics` endpoint (`prom-client`), OpenTelemetry OTLP trace exporting (`@nest-saas/core/telemetry`) to Grafana Tempo, and pre-provisioned Grafana dashboards (`nest-saas-ops.json`).
+- **Auto-Generated Typed SDK (`packages/sdk`):** `@nest-saas/sdk` generated directly from `apps/api/openapi.json` via `openapi-typescript` and `openapi-fetch`.
+- **Web Console (`apps/web`):** Built with Next.js 16, React 19, `shadcn/ui` (`@base-ui/react`), Tailwind CSS v4, TanStack Query v5, and React Hook Form + Zod.
+- **Developer Portal (`apps/docs`):** Built with Next.js 16 and Fumadocs (`fumadocs-core`, `fumadocs-ui`, `fumadocs-openapi`), serving the live landing page, interactive OpenAPI v3 reference, 21 specs, and 23 guides.
+
+---
+
+## Verification & Testing Pyramid
+
+The monorepo enforces multi-layer verification in GitHub Actions (`.github/workflows/ci.yml`) via Turborepo:
+- **Static & Unit Suite (`bun run verify`):** `tsc --noEmit`, `oxlint --type-aware`, Prettier, and Vitest across all 7 workspace packages (`@nest-saas/api` 178 unit tests, `@nest-saas/worker`, `@nest-saas/core`, `@nest-saas/sdk`, `web`).
+- **Real Infrastructure E2E (`bun run test:e2e`):** Supertest suite running against live **PostgreSQL 16** (with RLS) and **Redis 7** containers.
+- **Full-Stack Browser E2E:** Playwright live E2E suite exercising auth, workspaces, projects, billing, and API flows against the running Next.js + NestJS stack.
+- **Containerized Stack:** Multi-stage Docker builds (`api`, `worker`, `web`, `docs`) validated via `docker compose --profile app build`.
+
+---
+
+## Visual Reference & Implemented Screens
 
 ### 1. Landing Page & Developer Portal Hero
 ![Landing Page & Developer Portal Hero](/images/projects/nest-saas-platform/00-landing-page-hero.jpg)
-*Built in `apps/docs` using Next.js 16 and Fumadocs, presenting the multi-tenant control plane architecture, interactive OpenAPI v3 explorer, and 44 specs & guides.*
+*Built in `apps/docs` using Next.js 16, Geist typography, and Fumadocs, presenting the interactive control plane showcase, OpenAPI v3 explorer, and 44 specs & guides.*
 
 ### 2. Multi-Tenant Workspace Switcher, Plan Usage & Quick Actions
 ![Multi-Tenant Workspace Switcher, Plan Usage & Quick Actions](/images/projects/nest-saas-platform/01-dashboard-overview-switcher.jpg)
@@ -57,56 +125,3 @@ The repository is organized as a **Bun workspace monorepo** backed by **21 forma
 ### 8. Auth Split-Screen with Tenant Isolation Pipeline SVG & Control Plane Status
 ![Auth Split-Screen with Tenant Isolation Pipeline SVG & Control Plane Status](/images/projects/nest-saas-platform/07-auth-login-showcase.png)
 *Authentication flow supporting dual JWT access/refresh token rotation with family reuse detection, email verification, password reset, and live control plane status.*
-
----
-
-## Monorepo Architecture
-
-```text
-nest-saas-platform/
-├── apps/
-│   ├── api/                 # NestJS 12 ESM HTTP API, Swagger & OpenAPI export (src/main.ts)
-│   ├── worker/              # NestJS 12 Kafka consumer, Outbox relay & Redis-locked Janitor (src/worker.ts)
-│   ├── web/                 # Next.js 16 + shadcn/ui (Base UI) + TanStack Query SaaS console
-│   └── docs/                # Next.js 16 + Fumadocs OpenAPI v3 portal, specs & guides
-├── packages/
-│   ├── db/                  # @nest-saas/db — Framework-free Drizzle schema, relations & migrations
-│   ├── core/                # @nest-saas/core — Shared NestJS modules (Db, Config, Redis, Outbox, Mail, Telemetry)
-│   └── sdk/                 # @nest-saas/sdk generated from openapi.json (openapi-fetch)
-├── infra/
-│   └── observability/       # Prometheus, Grafana Tempo, and provisioned Grafana dashboards
-├── docs/
-│   ├── specs/               # 21 formal feature specifications
-│   └── guides/              # 23 annotated architectural & implementation guides
-├── docker-compose.yml       # Postgres 16, Redis 7, Kafka (KRaft), Kafka UI, Mailpit, Tempo, Prometheus, Grafana
-└── docker-compose.test.yml  # Isolated test PostgreSQL (5434) & Redis (6380)
-```
-
----
-
-## Core Engineering Highlights
-
-### Backend API, Worker & Shared Packages (`apps/api`, `apps/worker`, `packages/core`, `packages/db`)
-- **Layered Monorepo Architecture:** Framework-free `@nest-saas/db` (Drizzle schema & migrations) feeds controller-free `@nest-saas/core` NestJS modules (`DbModule`, `AppConfigModule`, `RedisModule`, `OutboxModule`, `AuditLogsCoreModule`, `OutboundWebhooksCoreModule`, `AppMailModule`, `MetricsCoreModule`, `initOtel`), consumed independently by `apps/api` and `apps/worker`.
-- **PostgreSQL 16 Row-Level Security (RLS):** Every workspace-scoped query executes inside a transaction with `SET LOCAL app.current_tenant_id`, enforced at the PostgreSQL engine level alongside NestJS `TenantContext` guards across a 17-table Drizzle ORM schema (`users`, `workspaces`, `workspace_members`, `subscriptions`, `projects`, `refresh_tokens`, `password_reset_tokens`, `email_verification_tokens`, `stripe_events`, `idempotency_keys`, `outbox_events`, `processed_events`, `audit_logs`, `api_keys`, `workspace_invitations`, `webhook_endpoints`, `webhook_deliveries`).
-- **Authentication & Scoped API Keys:** Timing-safe JWT access/refresh token rotation with `family_id` reuse detection, plus `nsa_live_*` machine API keys hashed with SHA-256 and restricted by PBAC scopes.
-- **Reliability Primitives:** Keyset cursor pagination, `Idempotency-Key` deduplication (`@nestjs/idempotency`), distributed locks (`@nestjs/locks`), and `ETag` / `If-Match` `412 Precondition Failed` optimistic locking.
-- **Transactional Outbox & Apache Kafka (KRaft):** Domain events are persisted atomically in `outbox_events` and relayed by `apps/worker` to Kafka, with consumer deduplication (`processed_events`), Dead-Letter Queue (DLQ) inspection/replay, and Mailpit SMTP delivery for workspace invitations.
-- **Stripe Billing & Redis 7 Quotas:** Raw-body Stripe webhook verification with idempotent `stripe_events` tracking, paired with Redis 7 Lua/sliding-window rate limits and instant quota invalidation.
-- **Outbound Webhooks & Audit Logs:** SSRF-safe webhook delivery with `X-Webhook-Signature` HMAC-SHA256 signing, W3C `traceparent` propagation, and circuit breakers; plus SHA-256 hash-chained `audit_logs` streamed live over Redis Pub/Sub and SSE.
-
-### Observability, SDK & Frontend Ecosystem
-- **Full-Stack Observability (`infra/observability/`):** `@nestjs/observe` integration, Prometheus `/metrics` endpoint (`prom-client`), OpenTelemetry OTLP trace exporting (`@nest-saas/core/telemetry`) to Grafana Tempo, and pre-provisioned Grafana dashboards (`nest-saas-ops.json`).
-- **Auto-Generated Typed SDK (`packages/sdk`):** `@nest-saas/sdk` generated directly from `apps/api/openapi.json` via `openapi-typescript` and `openapi-fetch`.
-- **Web Console (`apps/web`):** Built with Next.js 16, React 19, `shadcn/ui` (`@base-ui/react`), Tailwind CSS v4, TanStack Query v5, and React Hook Form + Zod.
-- **Developer Portal (`apps/docs`):** Built with Next.js 16 and Fumadocs (`fumadocs-core`, `fumadocs-ui`, `fumadocs-openapi`), serving the interactive OpenAPI v3 reference, 21 specs, and 23 guides.
-
----
-
-## Verification & Testing Pyramid
-
-The monorepo enforces multi-layer verification in GitHub Actions (`.github/workflows/ci.yml`):
-- **API Unit & Integration:** `tsc --noEmit`, `oxlint --type-aware`, Prettier, and Vitest across **64 API spec/E2E test files**.
-- **Real Infrastructure E2E:** Supertest suite running against live **PostgreSQL 16** (with RLS) and **Redis 7** containers.
-- **SDK, Docs & Web:** `@nest-saas/sdk` build & Vitest suite, Fumadocs OpenAPI static SSG build, **14 Web Vitest component/schema specs**, and **Playwright** live full-stack browser E2E tests.
-- **Containerized Stack:** Multi-stage Docker builds (`api`, `worker`, `web`, `docs`) validated via `docker compose --profile app build`.

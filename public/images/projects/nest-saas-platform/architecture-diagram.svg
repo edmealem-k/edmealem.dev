@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 620" fill="none">
+  <defs>
+    <pattern id="arch-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#27272A" stroke-width="0.7" opacity="0.45" />
+    </pattern>
+    <radialGradient id="arch-glow" cx="50%" cy="15%" r="60%">
+      <stop offset="0%" stop-color="#EA580C" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#09090B" stop-opacity="0" />
+    </radialGradient>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#F97316" />
+    </marker>
+    <marker id="arrow-zinc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#71717A" />
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1120" height="620" rx="16" fill="#09090B" />
+  <rect width="1120" height="620" rx="16" fill="url(#arch-grid)" />
+  <rect width="1120" height="620" rx="16" fill="url(#arch-glow)" />
+  <rect x="1" y="1" width="1118" height="618" rx="15" stroke="#27272A" stroke-width="1.5" />
+
+  <!-- Title Bar -->
+  <text x="36" y="42" fill="#F97316" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="700" letter-spacing="1.4">SYSTEM ARCHITECTURE · MULTI-TENANT CONTROL PLANE</text>
+  <text x="36" y="66" fill="#FAFAFA" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="600">nest-saas-platform — Request, PostgreSQL RLS &amp; Outbox Topology</text>
+
+  <!-- ROW 1: Clients & Edge -->
+  <g transform="translate(36, 94)">
+    <rect width="310" height="92" rx="10" fill="#111113" stroke="#27272A" />
+    <text x="18" y="26" fill="#F97316" font-family="ui-monospace, monospace" font-size="10" font-weight="700">APPS/WEB (:3002)</text>
+    <text x="18" y="48" fill="#FAFAFA" font-family="system-ui, sans-serif" font-size="14" font-weight="600">Next.js 16 SaaS Console</text>
+    <text x="18" y="70" fill="#A1A1AA" font-family="system-ui, sans-serif" font-size="11">React 19 · shadcn/ui · TanStack Query · SSE</text>
+  </g>
+
+  <g transform="translate(376, 94)">
+    <rect width="310" height="92" rx="10" fill="#111113" stroke="#27272A" />
+    <text x="18" y="26" fill="#F97316" font-family="ui-monospace, monospace" font-size="10" font-weight="700">APPS/DOCS (:3001)</text>
+    <text x="18" y="48" fill="#FAFAFA" font-family="system-ui, sans-serif" font-size="14" font-weight="600">Fumadocs &amp; OpenAPI Portal</text>
+    <text x="18" y="70" fill="#A1A1AA" font-family="system-ui, sans-serif" font-size="11">Interactive OpenAPI v3 · 21 Specs · 23 Guides</text>
+  </g>
+
+  <g transform="translate(716, 94)">
+    <rect width="368" height="92" rx="10" fill="#111113" stroke="#27272A" />
+    <text x="18" y="26" fill="#F97316" font-family="ui-monospace, monospace" font-size="10" font-weight="700">PACKAGES/SDK · EXTERNAL</text>
+    <text x="18" y="48" fill="#FAFAFA" font-family="system-ui, sans-serif" font-size="14" font-weight="600">Typed @nest-saas/sdk &amp; Stripe</text>
+    <text x="18" y="70" fill="#A1A1AA" font-family="system-ui, sans-serif" font-size="11">openapi-fetch · X-API-Key (nsa_live_) · Stripe Webhooks</text>
+  </g>
+
+  <!-- Arrows down to API -->
+  <line x1="191" y1="186" x2="290" y2="232" stroke="#F97316" stroke-width="1.5" marker-end="url(#arrow-orange)" />
+  <line x1="531" y1="186" x2="531" y2="232" stroke="#71717A" stroke-width="1.5" marker-end="url(#arrow-zinc)" />
+  <line x1="900" y1="186" x2="770" y2="232" stroke="#F97316" stroke-width="1.5" marker-end="url(#arrow-orange)" />
+
+  <!-- ROW 2: NestJS 12 API -->
+  <g transform="translate(36, 236)">
+    <rect width="700" height="114" rx="12" fill="#111113" stroke="#EA580C" stroke-width="1.5" />
+    <text x="20" y="26" fill="#F97316" font-family="ui-monospace, monospace" font-size="10" font-weight="700">APPS/API (:3000) · NESTJS 12 ESM CONTROL PLANE</text>
+    <text x="20" y="50" fill="#FAFAFA" font-family="system-ui, sans-serif" font-size="15" font-weight="600">HTTP API, SSE Streams, Guards &amp; Reliability Middleware</text>
+
+    <rect x="20" y="64" width="152" height="34" rx="6" fill="#18181B" stroke="#27272A" />
+    <text x="32" y="85" fill="#E4E4E7" font-family="ui-monospace, monospace" font-size="10.5">JWT + PBAC API Keys</text>
+
+    <rect x="184" y="64" width="158" height="34" rx="6" fill="#18181B" stroke="#27272A" />
+    <text x="196" y="85" fill="#E4E4E7" font-family="ui-monospace, monospace" font-size="10.5">TenantContext + ETag</text>
+
+    <rect x="354" y="64" width="158" height="34" rx="6" fill="#18181B" stroke="#27272A" />
+    <text x="366" y="85" fill="#E4E4E7" font-family="ui-monospace, monospace" font-size="10.5">Idempotency + Quotas</text>
+
+    <rect x="524" y="64" width="156" height="34" rx="6" fill="#18181B" stroke="#27272A" />
+    <text x="536" y="85" fill="#E4E4E7" font-family="ui-monospace, monospace" font-size="10.5">W3C traceparent + OTel</text>
+  </g>
+
+  <!-- Redis 7 -->
+  <g transform="translate(768, 236)">
+    <rect width="316" height="114" rx="12" fill="#111113" stroke="#27272A" />
+    <text x="18" y="26" fill="#F97316" font-family="ui-monospace, monospace" font-size="10" font-weight="700">REDIS 7 (:6379)</text>
+    <text x="18" y="50" fill="#FAFAFA" font-family="system-ui, sans-serif" font-size="14" font-weight="600">Rate Limits, Pub/Sub &amp; Locks</text>
+    <text x="18" y="74" fill="#A1A1AA" font-family="system-ui, sans-serif" font-size="11">• Sliding-window plan quotas</text>
+    <text x="18" y="94" fill="#A1A1AA" font-family="system-ui, sans-serif" font-size="11">• Audit SSE Pub/Sub · @nestjs/locks</text>
+  </g>
+
+  <line x1="736" y1="293" x2="764" y2="293" stroke="#71717A" stroke-width="1.5" marker-end="url(#arrow-zinc)" />
+
+  <!-- Arrow API -> Postgres -->
+  <line x1="250" y1="350" x2="250" y2="392" stroke="#F97316" stroke-width="1.5" marker-end="url(#arrow-orange)" />
+
+  <!-- ROW 3: PostgreSQL 16 + Worker + Kafka + Observability -->
+  <g transform="translate(36, 396)">
+    <rect width="420" height="112" rx="12" fill="#111113" stroke="#27272A" />
+    <text x="18" y="26" fill="#F97316" font-family="ui-monospace, monospace" font-size="10" font-weight="700">PACKAGES/DB · POSTGRESQL 16 (RLS)</text>
+    <text x="18" y="50" fill="#FAFAFA" font-family="system-ui, sans-serif" font-size="14" font-weight="600">17-Table Drizzle Schema + Row-Level Security</text>
+    <text x="18" y="74" fill="#A1A1AA" font-family="system-ui, sans-serif" font-size="11">SET LOCAL app.current_tenant_id · SHA-256 audit_logs</text>
+    <text x="18" y="94" fill="#A1A1AA" font-family="system-ui, sans-serif" font-size="11">Atomic outbox_events · FOR UPDATE SKIP LOCKED</text>
+  </g>
+
+  <!-- Arrow Postgres -> Worker -->
+  <line x1="456" y1="452" x2="494" y2="452" stroke="#F97316" stroke-width="1.5" marker-end="url(#arrow-orange)" />
+
+  <!-- Worker + Kafka -->
+  <g transform="translate(498, 396)">
+    <rect width="334" height="112" rx="12" fill="#111113" stroke="#27272A" />
+    <text x="18" y="26" fill="#F97316" font-family="ui-monospace, monospace" font-size="10" font-weight="700">APPS/WORKER · APACHE KAFKA (KRAFT)</text>
+    <text x="18" y="50" fill="#FAFAFA" font-family="system-ui, sans-serif" font-size="14" font-weight="600">Outbox Relay, Consumer &amp; Janitor</text>
+    <text x="18" y="74" fill="#A1A1AA" font-family="system-ui, sans-serif" font-size="11">• saas.domain-events + DLQ replay</text>
+    <text x="18" y="94" fill="#A1A1AA" font-family="system-ui, sans-serif" font-size="11">• HMAC Webhooks (Circuit Breaker) · Mailpit</text>
+  </g>
+
+  <!-- Observability -->
+  <g transform="translate(856, 396)">
+    <rect width="228" height="112" rx="12" fill="#111113" stroke="#27272A" />
+    <text x="16" y="26" fill="#F97316" font-family="ui-monospace, monospace" font-size="10" font-weight="700">INFRA/OBSERVABILITY</text>
+    <text x="16" y="50" fill="#FAFAFA" font-family="system-ui, sans-serif" font-size="14" font-weight="600">Grafana, Tempo &amp; Prom</text>
+    <text x="16" y="74" fill="#A1A1AA" font-family="system-ui, sans-serif" font-size="11">• OTLP Distributed Traces</text>
+    <text x="16" y="94" fill="#A1A1AA" font-family="system-ui, sans-serif" font-size="11">• /metrics + NestJS Observe</text>
+  </g>
+
+  <line x1="832" y1="452" x2="852" y2="452" stroke="#71717A" stroke-width="1.5" marker-end="url(#arrow-zinc)" />
+
+  <!-- Bottom Shared Core Pill -->
+  <g transform="translate(36, 536)">
+    <rect width="1048" height="52" rx="10" fill="#18181B" stroke="#27272A" />
+    <text x="20" y="31" fill="#F97316" font-family="ui-monospace, monospace" font-size="11" font-weight="700">SHARED CORE (PACKAGES/CORE) + TURBOREPO</text>
+    <text x="360" y="31" fill="#A1A1AA" font-family="ui-monospace, monospace" font-size="11">DbModule · AppConfigModule · RedisModule · OutboxModule · AuditLogsCore · WebhooksCore · Mail · Metrics · OTel</text>
+  </g>
+</svg>
